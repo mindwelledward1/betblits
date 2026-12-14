@@ -50,3 +50,59 @@ class LegalIdentityTests(TestCase):
         public = APIClient().get('/api/branding/identity/').json()
         self.assertEqual({k: public[k] for k in body}, body)
         self.assertEqual(api.patch('/api/branding/identity/', {'support_email': 'not-an-email'}, format='json').status_code, 400)
+
+
+class MaintenanceModeTests(TestCase):
+    def setUp(self):
+        self.admin = APIClient()
+        self.admin.force_authenticate(User.objects.create_user('ops', 'o@example.com', 'x', is_staff=True))
+
+    def _public(self):
+        return APIClient().get('/api/maintenance/').json()
+
+    def test_off_by_default_and_staff_only(self):
+        self.assertEqual(self._public()['active'], False)
+        self.assertEqual(APIClient().put('/api/admin/maintenance/', {'enabled': True}, format='json').status_code, 401)
+        player = APIClient()
+        player.force_authenticate(User.objects.create_user('p', 'p@example.com', 'x'))
+        self.assertEqual(player.put('/api/admin/maintenance/', {'enabled': True}, format='json').status_code, 403)
+        self.assertEqual(self._public()['active'], False)
+
+    def test_switch_on_and_off(self):
+        res = self.admin.put('/api/admin/maintenance/', {'enabled': True, 'message': 'Upgrading our servers.'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['state'], 'active')
+        public = self._public()
+        self.assertTrue(public['active'])
+        self.assertEqual(public['message'], 'Upgrading our servers.')
+        self.assertEqual(self.admin.put('/api/admin/maintenance/', {'enabled': False}, format='json').status_code, 200)
+        public = self._public()
+        self.assertFalse(public['active'])
+        self.assertNotIn('message', public)
+
+    def test_scheduled_window_and_automatic_reopen(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.branding.models import MaintenanceMode
+        now = timezone.now()
+        start, end = now + timedelta(hours=1), now + timedelta(hours=3)
+        res = self.admin.put('/api/admin/maintenance/', {
+            'enabled': True, 'starts_at': start.isoformat(), 'ends_at': end.isoformat()}, format='json')
+        self.assertEqual(res.status_code, 200)
+        public = self._public()
+        self.assertFalse(public['active'])
+        self.assertTrue(public['scheduled'])
+        m = MaintenanceMode.load()
+        self.assertEqual(m.state(now + timedelta(hours=2)), 'active')
+        self.assertEqual(m.state(now + timedelta(hours=4)), 'ended')
+
+    def test_rejects_bad_times(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        now = timezone.now()
+        bad_order = {'enabled': True, 'starts_at': (now + timedelta(hours=2)).isoformat(), 'ends_at': (now + timedelta(hours=1)).isoformat()}
+        self.assertEqual(self.admin.put('/api/admin/maintenance/', bad_order, format='json').status_code, 400)
+        past_end = {'enabled': True, 'starts_at': '', 'ends_at': (now - timedelta(minutes=5)).isoformat()}
+        self.assertEqual(self.admin.put('/api/admin/maintenance/', past_end, format='json').status_code, 400)
+        self.assertEqual(self.admin.put('/api/admin/maintenance/', {'ends_at': 'tomorrow'}, format='json').status_code, 400)
+        self.assertFalse(self._public()['active'])

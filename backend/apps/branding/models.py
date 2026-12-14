@@ -79,3 +79,50 @@ class SiteIdentity(models.Model):
     def load(cls) -> 'SiteIdentity':
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class MaintenanceMode(models.Model):
+    """Sitewide maintenance switch for the player website. A singleton — always pk=1.
+
+    While it is active the player site shows a full-screen "under maintenance"
+    page instead of its content. Staff edit it under Admin → Maintenance.
+
+    `starts_at` empty: it starts as soon as it is switched on; otherwise it
+    starts at that time. `ends_at` empty: it lasts until a staff member switches
+    it off; otherwise the site reopens by itself at that time, and players see
+    a countdown to it.
+    """
+    enabled = models.BooleanField(default=False)
+    message = models.TextField(max_length=600, blank=True, default='')
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by_username = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        db_table = 'branding_maintenance_mode'
+
+    def __str__(self) -> str:
+        return 'Maintenance mode'
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls) -> 'MaintenanceMode':
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def state(self, now=None) -> str:
+        """'off', 'scheduled' (switched on, start time still ahead), 'active' or
+        'ended' (switched on, end time passed, so the site is open again)."""
+        from django.utils import timezone
+        now = now or timezone.now()
+        if not self.enabled:
+            return 'off'
+        if self.ends_at and now >= self.ends_at:
+            return 'ended'
+        if self.starts_at and now < self.starts_at:
+            return 'scheduled'
+        return 'active'

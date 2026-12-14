@@ -7,7 +7,7 @@ import type { IconType } from 'react-icons';
 import { BsController, BsBook,
   BsActivity, BsBroadcast, BsCalendar2Week, BsCashStack, BsChatDots, BsClockHistory, BsGift, BsGrid1X2,
   BsImages, BsList, BsMoonStars, BsPalette, BsPeople, BsPersonBadge, BsBoxArrowRight, BsSun, BsTicketPerforated,
-  BsTrophy, BsXLg, BsDiagram3, BsDatabase, BsCreditCard2Front, BsAirplane, BsPieChart, BsBank, BsShieldExclamation, BsTicket, BsSliders, BsChatSquareText, BsShieldCheck, BsJournalText, BsWhatsapp, BsArrowCounterclockwise, BsStars,
+  BsTrophy, BsXLg, BsDiagram3, BsDatabase, BsCreditCard2Front, BsAirplane, BsPieChart, BsBank, BsShieldExclamation, BsTicket, BsSliders, BsChatSquareText, BsShieldCheck, BsJournalText, BsWhatsapp, BsArrowCounterclockwise, BsStars, BsTools,
 } from 'react-icons/bs';
 import { useAuth } from '@/lib/auth-context';
 import { useSiteIdentity } from '@/lib/identity-context';
@@ -68,6 +68,7 @@ export const NAV: NavSection[] = [
   { title: 'Settings', items: [
     { href: '/betting-rules', label: 'Betting rules', icon: BsSliders },
     { href: '/branding', label: 'Branding', icon: BsPalette },
+    { href: '/maintenance', label: 'Maintenance mode', icon: BsTools },
     { href: '/audit-log', label: 'Audit log', icon: BsClockHistory },
   ] },
 ];

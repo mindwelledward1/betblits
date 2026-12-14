@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import SiteIdentity, SiteTheme
+from .models import MaintenanceMode, SiteIdentity, SiteTheme
 
 
 class _SingletonAdmin(admin.ModelAdmin):
@@ -21,4 +21,9 @@ class SiteThemeAdmin(_SingletonAdmin):
 
 @admin.register(SiteIdentity)
 class SiteIdentityAdmin(_SingletonAdmin):
+    pass
+
+
+@admin.register(MaintenanceMode)
+class MaintenanceModeAdmin(_SingletonAdmin):
     pass
