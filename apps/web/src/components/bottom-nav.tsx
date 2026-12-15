@@ -61,8 +61,8 @@ function TabBar() {
         aria-label={`Bet slip${legs.length ? `, ${legs.length} selection${legs.length === 1 ? '' : 's'}` : ''}`}
         className={`${tabClass} ${slipOpen ? 'text-secondary' : 'text-muted-foreground'}`}
       >
-        {/* The blue hump the slip button sits in. */}
-        <span aria-hidden className="absolute -top-[30px] left-1/2 h-[46px] w-[104px] -translate-x-1/2 rounded-t-full bg-secondary" />
+        {/* The blue U the slip button sits in: it hangs from the bar's blue top edge. */}
+        <span aria-hidden className="absolute -top-[12px] left-1/2 h-[40px] w-[84px] -translate-x-1/2 rounded-b-full bg-secondary" />
         <span className="relative -mt-7 flex h-[58px] w-[58px] items-center justify-center rounded-full border-[3px] border-white bg-foreground text-background shadow-lg">
           <BsCoin size={26} />
           {legs.length > 0 && (
@@ -85,8 +85,8 @@ function TabBar() {
 }
 
 /**
- * Mobile-only tab bar: Home, Live, the bet slip (raised in the middle, in a blue
- * hump, with its count), Upcoming and My Bets. Once the slip has picks, a strip
+ * Mobile-only tab bar: Home, Live, the bet slip (raised in the middle, sitting in a
+ * blue U, with its count), Upcoming and My Bets. Once the slip has picks, a strip
  * above it shows the multi-bet bonus progress. Desktop uses the sidebar + header.
  */
 export function BottomNav() {

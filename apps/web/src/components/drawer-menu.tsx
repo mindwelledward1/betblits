@@ -25,7 +25,7 @@ const SPORTS: { id: string; label: string; emoji: string }[] = [
 let countsCache: { at: number; counts: Record<string, number> } | null = null;
 const COUNTS_TTL = 5 * 60 * 1000;
 
-function useSportCounts(open: boolean): Record<string, number> {
+export function useSportCounts(open: boolean): Record<string, number> {
   const [counts, setCounts] = useState<Record<string, number>>(countsCache?.counts ?? {});
   useEffect(() => {
     if (!open || (countsCache && Date.now() - countsCache.at < COUNTS_TTL)) return;

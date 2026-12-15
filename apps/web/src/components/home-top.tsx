@@ -25,7 +25,7 @@ const SPORT_LABEL: Record<string, string> = {
 const tileBox = 'flex h-[60px] w-[60px] items-center justify-center rounded-2xl shadow-sm';
 
 /** The row of big round-cornered tiles at the top of the home page (scrolls sideways). */
-export function HomeCategories({ sports }: { sports: string[] }) {
+export function HomeCategories({ sports, flush = false }: { sports: string[]; flush?: boolean }) {
   const sportTiles = sports.filter((s) => SPORT_EMOJI[s]);
   const tiles = [
     PRODUCTS[0],
@@ -34,7 +34,7 @@ export function HomeCategories({ sports }: { sports: string[] }) {
     ...sportTiles.filter((s) => s !== 'football'),
   ];
   return (
-    <nav aria-label="Sports and games" className="-mx-3 border-b border-border bg-card sm:mx-0 sm:rounded-2xl sm:border">
+    <nav aria-label="Sports and games" className={flush ? 'border-b border-border bg-card' : '-mx-3 border-b border-border bg-card sm:mx-0 sm:rounded-2xl sm:border'}>
       <div className="no-scrollbar flex gap-2 overflow-x-auto px-3 py-3">
         {tiles.map((t) => {
           if (typeof t === 'string') {
