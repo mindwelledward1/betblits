@@ -9,12 +9,12 @@ import { useShell } from '@/lib/shell-context';
 
 type Product = { href: string; label: string; icon: IconType; tile: string; text: string };
 
-/** Products in their own colours. Virtual and Zoom Football open the virtual-sports games. */
+/** Products in their own colours. Virtual and Zoom Football open virtual football. */
 const AVIATOR: Product = { href: '/aviator', label: 'Aviator', icon: GiAirplane, tile: 'bg-[#E5132B] text-white', text: 'text-[#E5132B]' };
 const PRODUCTS: Product[] = [
   { href: '/casino', label: 'Casino', icon: GiPerspectiveDiceSixFacesRandom, tile: 'bg-[#0E9F5A] text-white', text: 'text-[#0E9F5A]' },
-  { href: '/casino?category=virtual', label: 'Virtual', icon: BsDisplay, tile: 'bg-[#7C3AED] text-white', text: 'text-[#7C3AED]' },
-  { href: '/casino/instant-football', label: 'Zoom Football', icon: BsLightningChargeFill, tile: 'bg-[#F59E0B] text-white', text: 'text-[#D97706]' },
+  { href: '/virtual', label: 'Virtual', icon: BsDisplay, tile: 'bg-[#7C3AED] text-white', text: 'text-[#7C3AED]' },
+  { href: '/virtual?tab=live', label: 'Zoom Football', icon: BsLightningChargeFill, tile: 'bg-[#F59E0B] text-white', text: 'text-[#D97706]' },
   { href: '/sportsbook?tab=live', label: 'Live', icon: BsTv, tile: 'bg-[#DC2626] text-white', text: 'text-[#DC2626]' },
   { href: '/promotions', label: 'Promotions', icon: BsGift, tile: 'bg-[#0EA5E9] text-white', text: 'text-[#0284C7]' },
 ];

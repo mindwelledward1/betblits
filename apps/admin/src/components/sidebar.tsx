@@ -7,7 +7,7 @@ import type { IconType } from 'react-icons';
 import { BsController, BsBook,
   BsActivity, BsBroadcast, BsCalendar2Week, BsCashStack, BsChatDots, BsClockHistory, BsGift, BsGrid1X2,
   BsImages, BsList, BsMoonStars, BsPalette, BsPeople, BsPersonBadge, BsBoxArrowRight, BsSun, BsTicketPerforated,
-  BsTrophy, BsXLg, BsDiagram3, BsDatabase, BsCreditCard2Front, BsAirplane, BsPieChart, BsBank, BsShieldExclamation, BsTicket, BsSliders, BsChatSquareText, BsShieldCheck, BsJournalText, BsWhatsapp, BsArrowCounterclockwise, BsStars, BsTools,
+  BsTrophy, BsXLg, BsDiagram3, BsDatabase, BsCreditCard2Front, BsAirplane, BsPieChart, BsBank, BsShieldExclamation, BsTicket, BsSliders, BsChatSquareText, BsShieldCheck, BsJournalText, BsWhatsapp, BsArrowCounterclockwise, BsStars, BsTools, BsDisplay,
 } from 'react-icons/bs';
 import { useAuth } from '@/lib/auth-context';
 import { useSiteIdentity } from '@/lib/identity-context';
@@ -37,6 +37,7 @@ export const NAV: NavSection[] = [
   ] },
   { title: 'Games', items: [
     { href: '/games/aviator', label: 'Aviator', icon: BsAirplane },
+    { href: '/games/virtual', label: 'Virtual football', icon: BsDisplay },
     { href: '/games/casino', label: 'Casino games', icon: BsController },
   ] },
   { title: 'Players', items: [
