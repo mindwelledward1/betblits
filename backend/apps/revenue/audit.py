@@ -3,12 +3,13 @@ optional weekly audit where the founder's outside reports are matched line by
 line against what the platform recorded. Audits are a record, not a
 requirement: there are no deadlines and a week left unaudited locks nothing.
 
-Deposits — Paynow's report of money received vs. Paynow payments the platform
+Deposits — the payment gateway's report of money received (DisCHub; the audit
+kind is still called 'paynow' internally) vs. gateway payments the platform
 credited that week:
   matched · amount_mismatch · other_week (timing: the platform recorded it in
-  a neighbouring week) · not_credited (Paynow says paid, the player was never
+  a neighbouring week) · not_credited (the gateway says paid, the player was never
   credited) · unknown (no such payment on the platform) · missing_from_report
-  (the platform credited money Paynow doesn't report — investigate first).
+  (the platform credited money the gateway doesn't report — investigate first).
 Payouts — the founder's report of money sent to players vs. withdrawals marked
 paid that week: the same, with missing_from_report meaning "marked paid but
 not in the founder's report".
@@ -197,7 +198,7 @@ def match_deposits(week_start: date, rows: list[reports.ReportRow]) -> dict:
         seen.add(tx.pk)
         base.update({'system_amount': _money(tx.amount), 'player_id': tx.player_id})
         if tx.status != PaymentTransaction.Status.PAID:
-            problems.append({**base, 'issue': 'not_credited', 'detail': f'Paynow says paid; the platform has it as {tx.status} — the player was never credited.'})
+            problems.append({**base, 'issue': 'not_credited', 'detail': f'The payment gateway says paid; the platform has it as {tx.status} — the player was never credited.'})
         elif tx.amount != r.amount:
             problems.append({**base, 'issue': 'amount_mismatch', 'detail': f'Platform credited {_money(tx.amount)}.'})
         elif tx.pk not in week:
@@ -208,7 +209,7 @@ def match_deposits(week_start: date, rows: list[reports.ReportRow]) -> dict:
         if tx.pk not in seen:
             problems.append({'line': None, 'reference': tx.reference, 'amount': None, 'system_amount': _money(tx.amount),
                              'player_id': tx.player_id, 'when': (tx.completed_at or tx.updated_at).isoformat(),
-                             'issue': 'missing_from_report', 'detail': 'Credited on the platform but not in Paynow’s report.'})
+                             'issue': 'missing_from_report', 'detail': 'Credited on the platform but not in the payment gateway’s report.'})
     system_total = sum((tx.amount for tx in week.values()), ZERO)
     return _result(rows, problems, matched, system_total, report_total, {})
 
@@ -392,7 +393,7 @@ def submit(week_start: date, *, user, declared_balance, payouts_source: str, not
     at the week's end after the costs they claim. Partners then co-sign."""
     audit = _founder_audit(week_start, user)
     if not (audit.paynow_result and audit.payouts_result):
-        raise AuditError('Upload both reports (Paynow and the payouts statement) first.')
+        raise AuditError('Upload both reports (DisCHub and the payouts statement) first.')
     if payouts_source not in PoolAudit.Source.values:
         raise AuditError('The payouts report must be an EcoCash, OneMoney, InnBucks or bank statement — say which.')
     declared = reports.parse_amount(declared_balance)

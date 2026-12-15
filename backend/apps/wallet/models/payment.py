@@ -2,7 +2,7 @@ from django.db import models
 
 
 class PaymentTransaction(models.Model):
-    """A deposit taken through an external payment gateway (Paynow). Created
+    """A deposit taken through an external payment gateway (DisCHub; older rows: Paynow). Created
     pending when the player starts paying; the wallet is credited once, when
     the gateway reports it paid (result callback or a status poll)."""
 
@@ -14,7 +14,7 @@ class PaymentTransaction(models.Model):
 
     reference = models.CharField(max_length=40, unique=True)
     player_id = models.BigIntegerField(db_index=True)
-    provider = models.CharField(max_length=20, default='paynow')
+    provider = models.CharField(max_length=20, default='dischub')
     method = models.CharField(max_length=20)
     phone = models.CharField(max_length=20, blank=True)
     # A promo code the player entered with this deposit (promotions.promo_codes).
@@ -27,6 +27,8 @@ class PaymentTransaction(models.Model):
     poll_url = models.URLField(max_length=500, blank=True)
     redirect_url = models.URLField(max_length=500, blank=True)
     instructions = models.TextField(blank=True)
+    # InnBucks: the QR code (PNG, base64) the player scans in the InnBucks app.
+    qr_code = models.TextField(blank=True)
     note = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

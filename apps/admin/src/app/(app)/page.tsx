@@ -143,7 +143,7 @@ export default function DashboardPage() {
             <QueueRow icon={BsExclamationTriangle} label="Markets to settle" count={q?.markets_to_settle ?? 0} href="/sportsbook/matches?state=finished" hint="Finished matches the feed couldn't settle" />
             <QueueRow icon={BsDiagram3} label="Affiliate commissions" count={q?.commissions_pending ?? 0} href="/affiliates" hint={`${q?.affiliates_pending ?? 0} affiliate applications pending`} />
             <QueueRow icon={BsCashStack} label="Affiliate payouts to send" count={q?.payouts_pending ?? 0} href="/affiliates" hint="Mobile money and bank payouts waiting for you" />
-            <QueueRow icon={BsWallet2} label="Payments in progress" count={q?.payments_pending ?? 0} href="/transactions" hint="Paynow deposits awaiting confirmation" />
+            <QueueRow icon={BsWallet2} label="Payments in progress" count={q?.payments_pending ?? 0} href="/transactions" hint="DisCHub deposits awaiting confirmation" />
           </div>
         </Panel>
       </div>

@@ -10,7 +10,7 @@ import { config } from '@/lib/config';
 
 type State = 'pending' | 'paid' | 'failed' | 'cancelled' | 'unknown';
 
-/** Where Paynow's card page sends the player back: wait for the payment to settle. */
+/** Where a gateway checkout page sends the player back: wait for the payment to settle. */
 function DepositReturn() {
   const ref = useSearchParams().get('ref');
   const { accessToken } = useAuth();
@@ -46,7 +46,7 @@ function DepositReturn() {
     : state === 'paid'
       ? { icon: <BsCheckCircleFill size={44} className="text-win" />, title: 'Deposit successful', body: `$${Number(detail.amount ?? 0).toFixed(2)} was added. New balance $${Number(detail.balance ?? 0).toFixed(2)}.` }
       : state === 'pending'
-        ? { icon: <Spinner size={40} className="text-secondary" />, title: 'Confirming your payment…', body: 'This usually takes a few seconds. Your balance updates as soon as Paynow confirms.' }
+        ? { icon: <Spinner size={40} className="text-secondary" />, title: 'Confirming your payment…', body: 'This usually takes a few seconds. Your balance updates as soon as DisCHub confirms.' }
         : { icon: <BsXCircleFill size={44} className="text-destructive" />, title: state === 'cancelled' ? 'Payment cancelled' : 'Payment failed', body: 'No money was taken. You can try again from the deposit screen.' };
 
   return (

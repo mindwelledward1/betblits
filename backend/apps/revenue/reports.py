@@ -1,6 +1,6 @@
 """Reading the founder's uploaded reports (CSV or Excel) into rows.
 
-Paynow's export and a hand-made payouts sheet differ in layout, so columns are
+The payment gateway's export (DisCHub; older weeks Paynow) and a hand-made payouts sheet differ in layout, so columns are
 found by name: the header row is the first of the top 20 rows that has an
 amount column and something to match on (a reference or a phone/account).
 Pure functions — nothing here touches the database.
@@ -19,10 +19,10 @@ MAX_ROWS = 20000
 MAX_BYTES = 10 * 1024 * 1024
 
 COLUMNS = {
-    'reference': ('reference', 'merchantreference', 'yourreference', 'ref', 'orderreference', 'invoice', 'invoicenumber',
+    'reference': ('reference', 'orderid', 'order', 'merchantreference', 'yourreference', 'ref', 'orderreference', 'invoice', 'invoicenumber',
                   'paymentreference', 'transactionreference', 'ecocashreference', 'txnid', 'txnref', 'receipt',
                   'receiptnumber', 'confirmationcode'),
-    'provider_ref': ('paynowreference', 'paynowref', 'paynowid', 'transactionid', 'pollreference', 'gatewayreference'),
+    'provider_ref': ('dischubreference', 'dischubref', 'paynowreference', 'paynowref', 'paynowid', 'transactionid', 'pollreference', 'gatewayreference'),
     'amount': ('amount', 'amountpaid', 'amountsent', 'total', 'value', 'gross', 'amountusd', 'usd', 'paid'),
     'status': ('status', 'transactionstatus', 'paymentstatus', 'state'),
     'date': ('date', 'datetime', 'created', 'createdat', 'transactiondate', 'time', 'paidon', 'datepaid', 'timestamp'),

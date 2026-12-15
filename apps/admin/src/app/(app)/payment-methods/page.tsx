@@ -31,13 +31,13 @@ interface Method {
 }
 
 interface Listing {
-  gateway: 'paynow' | 'stub';
+  gateway: 'dischub' | 'stub';
   gateway_methods: string[];
   results: Method[];
 }
 
 const FIELD_LABELS: Record<FieldType, string> = {
-  phone: 'Mobile number', card: 'Card (Paynow checkout page)', crypto: 'Crypto address', none: 'Nothing',
+  phone: 'Mobile number', card: 'Card (DisCHub card page)', crypto: 'Crypto address', none: 'Nothing',
 };
 
 const EMPTY = {
@@ -80,7 +80,7 @@ function MethodDrawer({ method, open, gateway, gatewayMethods, onClose, onSaved 
   }, [method, open]);
   const set = <K extends keyof typeof EMPTY>(k: K, v: (typeof EMPTY)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  const unsupported = gateway === 'paynow' && form.code && !gatewayMethods.includes(form.code);
+  const unsupported = gateway === 'dischub' && form.code && !gatewayMethods.includes(form.code);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -117,14 +117,14 @@ function MethodDrawer({ method, open, gateway, gatewayMethods, onClose, onSaved 
         </div>
         {unsupported && (
           <Notice tone="indigo">
-            Paynow can’t process “{form.code}”, so players won’t see it on the deposit screen. It can still appear in the footer.
+            DisCHub can’t process “{form.code}”, so players won’t see it on the deposit screen. It can still appear in the footer.
           </Notice>
         )}
         {error && <Notice tone="red">{error}</Notice>}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name"><TextInput required value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="EcoCash" /></Field>
-          <Field label="Code" hint={method ? 'Fixed — it links the method to the payment gateway.' : `Paynow codes: ${gatewayMethods.join(', ')}`}>
+          <Field label="Code" hint={method ? 'Fixed — it links the method to the payment gateway.' : `DisCHub codes: ${gatewayMethods.join(', ')}`}>
             <TextInput
               required disabled={!!method} value={form.code} placeholder="ecocash"
               onChange={(e) => set('code', e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, ''))}
@@ -188,7 +188,7 @@ export default function PaymentMethodsPage() {
   const [notice, setNotice] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const methods = data?.results ?? [];
-  const live = data?.gateway === 'paynow';
+  const live = data?.gateway === 'dischub';
 
   async function patch(m: Method, body: Partial<Method>, text: string) {
     if (!accessToken) return;
@@ -225,7 +225,7 @@ export default function PaymentMethodsPage() {
   const status = (m: Method) => !m.deposit_enabled
     ? <Badge tone="slate">Off</Badge>
     : !m.gateway_supported
-      ? <Badge tone="gold">Not processed by Paynow</Badge>
+      ? <Badge tone="gold">Not processed by DisCHub</Badge>
       : <Badge tone="green" dot>On the deposit screen</Badge>;
 
   return (
@@ -244,7 +244,7 @@ export default function PaymentMethodsPage() {
       <Panel
         title="Deposit methods"
         description={live
-          ? `Players see them in this order. Paynow can process ${data?.gateway_methods.join(', ')}; anything else stays off the deposit screen.`
+          ? `Players see them in this order. DisCHub can process ${data?.gateway_methods.join(', ')}; anything else stays off the deposit screen.`
           : 'Players see them in this order. Use the arrows to reorder.'}
         padded={false}
       >

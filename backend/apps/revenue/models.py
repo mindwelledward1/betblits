@@ -23,7 +23,7 @@ class RevenueSettings(models.Model):
     `started_on` is the first day that counts (days before it are never shared)."""
     share_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('10.00'))
     started_on = models.DateField(null=True, blank=True)
-    # Uploads the weekly Paynow and payouts reports and signs each week off.
+    # Uploads the weekly payment-gateway (DisCHub) and payouts reports and signs each week off.
     # Unset: whoever holds Partner 1's wallet.
     founder = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                 related_name='+')
@@ -216,7 +216,7 @@ class PoolExpense(models.Model):
 
 class PoolAudit(models.Model):
     """One week (Monday to Sunday) of the pool, audited only if the partners
-    want a signed record (optional: nothing is due, nothing locks). The founder submits Paynow's report of money received, the
+    want a signed record (optional: nothing is due, nothing locks). The founder submits the payment gateway's (DisCHub's) report of money received, the
     EcoCash/bank statement of money paid to players, and the pool balance they
     actually hold after the costs they claim; each report is matched line by
     line against the platform. Every partner then co-signs or disputes. Once

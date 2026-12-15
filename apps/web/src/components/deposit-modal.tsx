@@ -16,16 +16,20 @@ interface Wallet {
   deposit_methods?: string[];
   /** The same methods with the operator's settings (Admin → Payment methods). */
   payment_methods?: ApiMethod[];
-  /** `paynow`: real payments confirmed on the player's phone; `stub`: instant test credits. */
-  deposit_gateway?: 'paynow' | 'stub';
+  /** `dischub`: real payments confirmed by DisCHub; `stub`: instant test credits. */
+  deposit_gateway?: 'dischub' | 'stub';
 }
 
-/** A gateway deposit in flight (Paynow), as the API reports it. */
+/** A gateway deposit in flight (DisCHub), as the API reports it. */
 interface PendingPayment {
   reference: string;
   status: 'pending' | 'paid' | 'failed' | 'cancelled';
   instructions?: string;
   redirect_url?: string;
+  /** Card: DisCHub's secure card page, shown inside the deposit window. */
+  embed_url?: string;
+  /** InnBucks: QR code (PNG, base64) to scan in the InnBucks app. */
+  qr_code?: string;
   balance?: string;
 }
 
@@ -166,7 +170,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  // Paynow: poll the deposit until the player approves (or declines) on their phone.
+  // DisCHub: poll the deposit until the player approves (or declines) on their phone, in InnBucks or on the card page.
   useEffect(() => {
     if (step !== 'waiting' || !payment || !accessToken) return;
     let cancelled = false;
@@ -190,7 +194,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
           }
         }
       } catch { /* network blip: keep polling */ }
-      if (Date.now() - started > 4 * 60_000) {
+      if (Date.now() - started > (payment.embed_url ? 10 : 4) * 60_000) {
         setError('Still waiting for your approval. If you approved it, your balance will update shortly.');
         return;
       }
@@ -240,7 +244,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
 
   if (!open) return null;
 
-  const gateway = wallet?.deposit_gateway === 'paynow';
+  const gateway = wallet?.deposit_gateway === 'dischub';
   const methods = wallet?.payment_methods
     ? wallet.payment_methods.map(fromApi)
     : wallet?.deposit_methods
@@ -262,7 +266,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
 
   const fieldValid =
     selected.field === 'phone' ? phone.trim().length >= 7 :
-    selected.field === 'card' ? gateway || card.replace(/\s/g, '').length >= 12 :
+    selected.field === 'card' ? (gateway ? phone.trim().length >= 7 : card.replace(/\s/g, '').length >= 12) :
     true;
   const belowMin = selected.min != null && numAmount < selected.min;
   const aboveMax = selected.max != null && numAmount > selected.max;
@@ -290,8 +294,8 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
     }
 
     if (data.reference && data.status === 'pending') {
-      // Card: finish on Paynow's page, which returns to /deposit/return.
-      if (data.redirect_url) { window.location.assign(data.redirect_url); return; }
+      // A checkout page we can't show inside the window: go there (it returns to /deposit/return).
+      if (data.redirect_url && !data.embed_url) { window.location.assign(data.redirect_url); return; }
       setPayment(data as PendingPayment);
       setStep('waiting');
       setSubmitting(false);
@@ -477,9 +481,18 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
         </div>
       )}
       {selected.field === 'card' && gateway && (
-        <p className="mt-4 rounded-xl border border-border bg-card px-3.5 py-3 text-[12.5px] text-muted-foreground">
-          You&apos;ll enter your card details on Paynow&apos;s secure page, then come straight back here.
-        </p>
+        <div className="mt-4">
+          <p className="mb-1.5 text-[12.5px] font-bold text-muted-foreground">Your mobile number</p>
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="07X XXX XXXX"
+            className="w-full rounded-xl border border-border bg-card px-3.5 py-3 text-[15px] outline-none focus:ring-2 focus:ring-secondary"
+          />
+          <p className="mt-2 text-[12px] text-muted-foreground">
+            Next you&apos;ll enter your card details on DisCHub&apos;s secure card page, right here. We never see or store your card.
+          </p>
+        </div>
       )}
       {selected.field === 'card' && !gateway && (
         <div className="mt-4">
@@ -567,15 +580,28 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
     </div>
   );
 
+  const qr = payment?.qr_code && /^[A-Za-z0-9+/=]+$/.test(payment.qr_code) ? payment.qr_code : '';
+  const embed = payment?.embed_url && payment.embed_url.startsWith('https://dischub.co.zw/') ? payment.embed_url : '';
   const waitingBody = (
     <div className="flex flex-col items-center px-0 py-4 text-center">
-      <span style={logoStyle(selected)} className={`mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-base font-extrabold text-white ${selected.logoClass}`}>
-        {selected.logo}
-      </span>
-      <h2 className="mb-2 text-xl font-extrabold">Check your phone</h2>
+      {!embed && (
+        <span style={logoStyle(selected)} className={`mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-base font-extrabold text-white ${selected.logoClass}`}>
+          {selected.logo}
+        </span>
+      )}
+      <h2 className="mb-2 text-xl font-extrabold">{embed ? 'Pay by card' : qr ? 'Pay in the InnBucks app' : 'Check your phone'}</h2>
       <p className="mb-3 max-w-[360px] text-sm text-muted-foreground">
         {payment?.instructions || `Approve the $${numAmount.toFixed(2)} ${selected.name} payment prompt sent to ${phone}.`}
       </p>
+      {qr && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`data:image/png;base64,${qr}`} alt="InnBucks payment QR code" width={220} height={220}
+          className="mb-3 rounded-xl border border-border bg-white p-2" />
+      )}
+      {embed && (
+        <iframe src={embed} title="DisCHub secure card payment" className="mb-3 h-[420px] w-full rounded-xl border border-border bg-white"
+          referrerPolicy="no-referrer" />
+      )}
       <p className="flex items-center gap-2 text-[12.5px] font-semibold text-muted-foreground">
         <Spinner size={13} /> Waiting for confirmation — keep this window open
       </p>
