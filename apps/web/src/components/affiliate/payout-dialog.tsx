@@ -53,7 +53,7 @@ export function PayoutDialog({ open, onClose, available, options, onDone }: {
 
   const external = method !== 'wallet';
   const mobile = ['ecocash', 'onemoney', 'innbucks'].includes(method);
-  const blockedByKyc = external && !options.kyc_verified;
+  const blockedByKyc = false;   // no identity check any more
   const tooSmall = Number(amount) < Number(options.min_payout);
 
   async function submit() {

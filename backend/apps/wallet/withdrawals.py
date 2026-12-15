@@ -129,11 +129,9 @@ def request(*, player, amount, method: str, account_number: str = '', account_na
     ignored: there is one wallet.)"""
     wallet = ONE_WALLET
     now = now or timezone.now()
-    # AML/KYC: nothing leaves the platform until identity is verified. (Self-
-    # exclusion deliberately doesn't block withdrawals — players can always
-    # take their winnings; unplayed deposits come back via refund_deposit.)
-    if player.kyc_status != player.Kyc.VERIFIED:
-        raise WithdrawalError('Identity verification is required before you can withdraw.', code=403)
+    # No identity (KYC) check: the operator switched it off. (Self-exclusion
+    # deliberately doesn't block withdrawals either — players can always take
+    # their winnings; unplayed deposits come back via refund_deposit.)
     from apps.risk import services as risk
     blocked = risk.withdrawals_blocked(player)
     if blocked:

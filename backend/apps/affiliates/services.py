@@ -1134,7 +1134,7 @@ def payout_options(affiliate: Affiliate) -> dict:
         'lock_until_month_end': programme.lock_until_month_end,
         # Earnings go straight into the Winnings wallet: withdraw them from there.
         'auto_payout': programme.auto_payout,
-        'kyc_verified': bool(player and player.kyc_status == player.Kyc.VERIFIED),
+        'kyc_verified': True,                    # no identity check any more
     }
 
 
@@ -1163,9 +1163,6 @@ def request_payout(
     if external:
         if not programme.external_payouts:
             raise AffiliateError('payouts to mobile money and banks are switched off — choose your betting wallet')
-        player = accounts_services.get_player(affiliate.player_id)
-        if not player or player.kyc_status != player.Kyc.VERIFIED:
-            raise AffiliateError('verify your identity before requesting a payout to mobile money or a bank')
         number = re.sub(r'[^0-9+]', '', account_number or '')
         if method in MOBILE_MONEY and not re.fullmatch(r'\+?\d{9,13}', number):
             raise AffiliateError('enter the mobile number to pay, e.g. 0771234567')

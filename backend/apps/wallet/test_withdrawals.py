@@ -101,9 +101,9 @@ class WithdrawalTests(TestCase):
         self.assertEqual(self.ask('100').status_code, 201)
         self.assertIn('$20.00 left today', self.ask('30').json()['detail'])
         self.assertEqual(self.ask('30', method='bank', account_number='0123456789', bank_name='CBZ', account_name='T M').status_code, 400)
-        self.player.kyc_status = self.player.Kyc.PENDING
+        self.player.kyc_status = self.player.Kyc.PENDING          # no identity check any more:
         self.player.save(update_fields=['kyc_status'])
-        self.assertEqual(self.ask('10').status_code, 403)
+        self.assertIn('left today', self.ask('30').json()['detail'])   # only the daily limit stops it
 
     def test_players_cant_touch_the_queue(self):
         self.assertEqual(self.api.get('/api/admin/withdrawals/').status_code, 403)

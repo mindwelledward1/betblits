@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
-  FaUser, FaSignOutAlt, FaWallet, FaBell, FaIdCard, FaShieldAlt, FaChevronDown, FaGift, FaHandshake,
+  FaUser, FaSignOutAlt, FaWallet, FaBell, FaShieldAlt, FaChevronDown, FaGift, FaHandshake,
 } from 'react-icons/fa';
 import {
   BsArrowLeftRight, BsCashStack, BsClockHistory, BsEnvelope, BsHeadset, BsList, BsPerson, BsPlusCircle, BsReceipt, BsSearch,
@@ -45,7 +45,6 @@ const MONEY_LINKS: { href: string; label: string; icon: IconType }[] = [
 ];
 const ACCOUNT_LINKS: { href: string; label: string; icon: IconType }[] = [
   { href: '/account/profile', label: 'My account', icon: FaUser },
-  { href: '/account/verification', label: 'Verification', icon: FaIdCard },
   { href: '/account/affiliate', label: 'Agent dashboard', icon: FaHandshake },
   { href: '/account/settings', label: 'Safety & limits', icon: FaShieldAlt },
 ];

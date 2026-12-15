@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { FaUser, FaWallet, FaShieldAlt, FaIdCard, FaBell, FaSignOutAlt, FaHandshake, FaWhatsapp } from 'react-icons/fa';
+import { FaUser, FaWallet, FaShieldAlt, FaBell, FaSignOutAlt, FaHandshake, FaWhatsapp } from 'react-icons/fa';
 import { GiTrophy } from 'react-icons/gi';
 import type { IconType } from 'react-icons';
 import { useAuth } from '@/lib/auth-context';
@@ -14,7 +14,6 @@ const tabs: { href: string; label: string; icon: IconType }[] = [
   { href: '/account/profile', label: 'Profile', icon: FaUser },
   { href: '/account/wallet', label: 'Wallet', icon: FaWallet },
   { href: '/account/bets', label: 'My Bets', icon: GiTrophy },
-  { href: '/account/verification', label: 'Verification', icon: FaIdCard },
   { href: '/account/notifications', label: 'Notifications', icon: FaBell },
   { href: '/account/affiliate', label: 'Agent dashboard', icon: FaHandshake },
   { href: '/account/whatsapp', label: 'WhatsApp betting', icon: FaWhatsapp },

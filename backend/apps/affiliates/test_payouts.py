@@ -81,10 +81,9 @@ class WalletPayoutTests(PayoutBase):
 
 
 class ExternalPayoutTests(PayoutBase):
-    def test_needs_kyc_minimum_and_a_valid_number(self):
-        with self.assertRaisesMessage(services.AffiliateError, 'verify your identity'):
-            self.request(amount='20', method='ecocash', account_number='0771234567')
-        self.verify_kyc()
+    def test_minimum_and_a_valid_number_but_no_kyc(self):
+        p = self.request(amount='20', method='ecocash', account_number='0771234567')   # unverified: still fine
+        self.assertEqual(p.status, Payout.Status.REQUESTED)
         with self.assertRaisesMessage(services.AffiliateError, 'minimum withdrawal'):
             self.request(amount='5', method='ecocash', account_number='0771234567')
         with self.assertRaisesMessage(services.AffiliateError, 'mobile number'):

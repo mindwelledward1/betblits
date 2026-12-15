@@ -64,7 +64,7 @@ def knowledge() -> str:
         'Sports betting on football (pre-match and live/in-play) and the Aviator crash game. Players must be 18+.',
         '',
         'ACCOUNT: register on the website with a username, email, password and an agent code (from an agent). '
-        'Identity verification (KYC) is needed before withdrawing: Account → Verification.',
+        'No identity verification (KYC) is needed: players can withdraw without uploading ID.',
         'WALLET: one wallet for everything (deposits, winnings, cash promotions). There is no Bonus or Winnings wallet any more.',
         f'BETTING: stake {_m(rules.min_stake)} to {_m(rules.max_stake)} per ticket, up to {rules.max_selections} matches per ticket. '
         f'Minimum ticket odds: {rules.deposit_min_odds}. '
@@ -124,7 +124,7 @@ def account_summary(player_id: int) -> str:
               + BetSlip.objects.filter(player_id=player_id, status__in=('open', 'accepting')).count())
     fmt = '%d %b %H:%M'
     return '\n'.join([
-        f'PLAYER: {p.username}, identity {p.kyc_status}.',
+        f'PLAYER: {p.username}.',
         f'WALLET (one wallet for everything): {_m(sum(b.values()))}.',
         'RECENT DEPOSITS: ' + ('; '.join(f'{_m(d.amount)} {d.method} {d.status} {timezone.localtime(d.created_at):{fmt}}'
                                          for d in deps) or 'none'),

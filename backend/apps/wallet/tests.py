@@ -108,11 +108,14 @@ class WalletAPITests(TestCase):
         resp = self.client.post('/api/wallet/withdraw/', {'wallet': 'winnings', 'amount': '600.00', **DEST}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_402_PAYMENT_REQUIRED)
 
-    def test_withdraw_requires_kyc_verification(self):
-        self.player.kyc_status = self.player.Kyc.PENDING
+    def test_withdraw_needs_no_kyc_verification(self):
+        from apps.wallet.models import WithdrawalSettings
+        WithdrawalSettings.objects.update_or_create(pk=1, defaults={'min_turnover_percent': 0})
+        self.player.kyc_status = self.player.Kyc.UNVERIFIED
         self.player.save(update_fields=['kyc_status'])
-        resp = self.client.post('/api/wallet/withdraw/', {'wallet': 'winnings', 'amount': '50.00', **DEST}, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+        resp = self.client.post('/api/wallet/withdraw/', {'amount': '50.00', **DEST}, format='json')
+        self.assertNotEqual(resp.status_code, status.HTTP_403_FORBIDDEN, resp.content)
+        self.assertNotIn('Identity', resp.content.decode())
 
 
 DEST = {'method': 'ecocash', 'account_number': '0771234567'}

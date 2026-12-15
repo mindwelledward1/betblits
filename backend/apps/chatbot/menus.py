@@ -556,8 +556,7 @@ class MenuMixin:
         p = self._player()
         if p is None:
             return [engine._reply('Your account could not be found. Send SUPPORT.')]
-        kyc = {'verified': '✅ Verified'}.get(str(p.kyc_status), f'Not verified yet: {site_url("/account/verification")}')
-        lines = ['👤 *My account*', '', f'Username: *{p.username}*', f'Identity: {kyc}',
+        lines = ['👤 *My account*', '', f'Username: *{p.username}*',
                  f'WhatsApp: ••{self.link.address[-4:]} (linked {timezone.localtime(self.link.linked_at, services.local_tz()):%d %b %Y})',
                  f'Chat PIN: {"set ✅" if self.link.pin_hash else "not set"}',
                  f'Daily WhatsApp limit: {engine._money(services.daily_cap(self.link))}',

@@ -41,7 +41,6 @@ export const NAV: NavSection[] = [
   ] },
   { title: 'Players', items: [
     { href: '/users', label: 'Players', icon: BsPeople, match: ['/users', '/players'] },
-    { href: '/kyc', label: 'KYC review', icon: BsPersonBadge, badge: 'kyc' },
     { href: '/risk', label: 'Fraud & risk', icon: BsShieldExclamation, badge: 'risk' },
   ] },
   { title: 'Money', items: [

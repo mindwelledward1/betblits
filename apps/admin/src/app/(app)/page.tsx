@@ -95,7 +95,7 @@ export default function DashboardPage() {
   const t = s?.today;
   const q = s?.queues;
   const sb = s?.sportsbook;
-  const attention = (q?.kyc_pending ?? 0) + (q?.markets_to_settle ?? 0) + (q?.commissions_pending ?? 0) + (q?.affiliates_pending ?? 0) + (q?.payouts_pending ?? 0);
+  const attention = (q?.markets_to_settle ?? 0) + (q?.commissions_pending ?? 0) + (q?.affiliates_pending ?? 0) + (q?.payouts_pending ?? 0);
   const date = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
@@ -139,7 +139,6 @@ export default function DashboardPage() {
         </Panel>
         <Panel title="Needs attention" description="Queues waiting on a person.">
           <div className="space-y-2.5">
-            <QueueRow icon={BsPersonBadge} label="KYC documents" count={q?.kyc_pending ?? 0} href="/kyc" hint="Identity checks waiting for review" />
             <QueueRow icon={BsExclamationTriangle} label="Markets to settle" count={q?.markets_to_settle ?? 0} href="/sportsbook/matches?state=finished" hint="Finished matches the feed couldn't settle" />
             <QueueRow icon={BsDiagram3} label="Affiliate commissions" count={q?.commissions_pending ?? 0} href="/affiliates" hint={`${q?.affiliates_pending ?? 0} affiliate applications pending`} />
             <QueueRow icon={BsCashStack} label="Affiliate payouts to send" count={q?.payouts_pending ?? 0} href="/affiliates" hint="Mobile money and bank payouts waiting for you" />

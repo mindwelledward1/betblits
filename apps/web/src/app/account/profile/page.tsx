@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { FaCrown, FaMedal, FaEnvelope, FaCheckCircle, FaWallet, FaTicketAlt } from 'react-icons/fa';
+import { FaCrown, FaMedal, FaEnvelope, FaWallet, FaTicketAlt } from 'react-icons/fa';
 import { Card, CardContent } from '@slyk/ui/components/card';
 import { Badge } from '@slyk/ui/components/badge';
 import { useApi } from '@/lib/use-api';
@@ -21,11 +21,6 @@ interface Stats {
   bets: { count: number; won: number; total_staked: string; total_payout: string };
 }
 
-const KYC_LABEL: Record<string, string> = {
-  unverified: 'Unverified',
-  pending: 'Pending review',
-  verified: 'Verified',
-};
 
 const TIER_STYLE: Record<string, string> = {
   bronze: 'bg-tier-bronze/10 text-tier-bronze',
@@ -41,7 +36,6 @@ export default function ProfilePage() {
   if (error) return <p className="text-sm text-destructive">{error}</p>;
 
   const tier = me?.loyalty_tier ?? 'bronze';
-  const verified = me?.kyc_status === 'verified';
 
   return (
     <div>
@@ -79,21 +73,6 @@ export default function ProfilePage() {
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground">Email</p>
                 <p className="truncate text-sm font-medium">{me?.email || '—'}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${verified ? 'bg-win/15 text-win' : 'bg-chip text-secondary'}`}>
-                <FaCheckCircle size={13} />
-              </span>
-              <div>
-                <p className="text-xs text-muted-foreground">KYC status</p>
-                {verified ? (
-                  <p className="text-sm font-medium">{KYC_LABEL[me?.kyc_status ?? ''] ?? me?.kyc_status ?? 'Unverified'}</p>
-                ) : (
-                  <Link href="/account/verification" className="text-sm font-medium text-gold hover:underline">
-                    {KYC_LABEL[me?.kyc_status ?? ''] ?? me?.kyc_status ?? 'Unverified'} — verify now
-                  </Link>
-                )}
               </div>
             </div>
             <div className="flex items-center gap-2.5">
