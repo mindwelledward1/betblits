@@ -47,7 +47,7 @@ function Players() {
   const { data, loading } = useApi<List<PlayerRow>>(`/admin/liabilities/players/?page=${page}&page_size=50${search ? `&q=${encodeURIComponent(search)}` : ''}`);
   return (
     <Panel title="Players owed" padded={false}
-      description="Each player’s wallet and withdrawals requested but not yet sent. (Winnings and Bonus columns only hold history from before the one wallet.)"
+      description="Each player’s wallet and withdrawals requested but not yet sent."
       actions={<div className="w-56"><TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username" className="h-9 text-sm" /></div>}>
       {data && <Head count={data.count} total={data.total} search={search} />}
       {loading && !data ? <p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>
@@ -55,22 +55,16 @@ function Players() {
           <div className="overflow-x-auto">
             <table className={tableClass}>
               <thead><tr>
-                <th className={thClass}>Player</th><th className={thClass}>Winnings</th><th className={thClass}>Deposit</th>
+                <th className={thClass}>Player</th><th className={thClass}>Wallet</th>
                 <th className={thClass}>Withdrawal waiting</th><th className={thClass}>Owed</th>
-                <th className={thClass}>Not cash yet</th>
               </tr></thead>
               <tbody>
                 {data.results.map((r) => (
                   <tr key={r.player_id} className={trClass}>
                     <td className={tdClass}><Link href={`/players/${r.player_id}`} className="font-semibold hover:underline">{r.username}</Link></td>
-                    <td className={tdClass}>{num(r.winnings)}</td>
-                    <td className={tdClass}>{num(r.deposit)}</td>
+                    <td className={tdClass}>{num(String(Number(r.winnings) + Number(r.deposit)))}</td>
                     <td className={tdClass}>{num(r.withdrawals_waiting)}</td>
                     <td className={cx(tdClass, 'font-bold')}>{money(r.total)}</td>
-                    <td className={cx(tdClass, 'text-xs text-muted-foreground')}>
-                      {Number(r.bonus) > 0 || Number(r.aviator_bonus_profit) > 0
-                        ? `Bonus ${money(r.bonus)} · Aviator profit ${money(r.aviator_bonus_profit)}` : '—'}
-                    </td>
                   </tr>
                 ))}
               </tbody>

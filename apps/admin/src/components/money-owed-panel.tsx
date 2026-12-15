@@ -71,11 +71,10 @@ export function MoneyOwedPanel() {
         <div className={cx('grid gap-4', part ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
           <OwedCard icon={BsPeople} title="Players" total={p.total} href="/money-owed?tab=players"
             sub={`Owed to ${people(p.people)}`}
-            footer={<>Not cash yet: Bonus {money(p.bonus)} · unclaimed Aviator bonus profit {money(p.aviator_bonus_profit)}</>}>
-            <Row label="Winnings wallets" value={p.winnings} hint="withdrawable" />
-            <Row label="Deposit wallets" value={p.deposit} hint={`${money(p.deposit_after_fee)} after the ${Number(p.deposit_fee_percent)}% fee`} />
+            >
+            <Row label="Player wallets" value={String(Number(p.winnings) + Number(p.deposit))} />
             <Row label="Withdrawals waiting" value={p.withdrawals_waiting}
-              hint={`${p.withdrawals_waiting_count} to send, after fees`} />
+              hint={`${p.withdrawals_waiting_count} to send`} />
           </OwedCard>
           <OwedCard icon={BsDiagram3} title="Agents" total={a.total} href="/money-owed?tab=agents"
             sub={`Owed to ${people(a.people)}`}

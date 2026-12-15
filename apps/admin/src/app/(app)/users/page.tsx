@@ -158,11 +158,6 @@ export default function PlayersPage() {
                     <td className={tdClass}><Badge tone={KYC_TONE[p.kyc_status] ?? 'slate'}>{p.kyc_status || 'none'}</Badge></td>
                     <td className={tdClass}>
                       <p className="font-semibold tabular-nums">{money(p.balance)}</p>
-                      {p.wallets && (
-                        <p className="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
-                          D {money(p.wallets.deposit)} · B {money(p.wallets.bonus)} · W {money(p.wallets.winnings)}
-                        </p>
-                      )}
                     </td>
                     <td className={tdClass}>{p.is_suspended ? <Badge tone="red" dot>Suspended</Badge> : <Badge tone="green" dot>Active</Badge>}</td>
                     <td className={cx(tdClass, 'whitespace-nowrap text-xs text-muted-foreground')}>{new Date(p.created_at).toLocaleDateString()}</td>

@@ -115,10 +115,6 @@ function PlayerWithdrawals() {
           { id: 'requested', label: 'To pay', count: status === 'requested' ? list.length : undefined },
           { id: 'paid', label: 'Paid' }, { id: 'rejected', label: 'Rejected' }, { id: 'cancelled', label: 'Cancelled' }, { id: 'all', label: 'All' },
         ]} />
-        <select value={source} onChange={(e) => setSource(e.target.value as typeof source)} aria-label="Paid from"
-          className="h-10 rounded-xl border border-border bg-background px-3 text-sm">
-          <option value="">Winnings & deposit</option><option value="winnings">From Winnings</option><option value="deposit">From Deposit (high fee)</option>
-        </select>
         <form onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }} className="ml-auto flex items-center gap-2">
           <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Player, number or reference" className="w-64" />
           <Btn type="submit" icon={BsSearch}>Search</Btn>
@@ -156,7 +152,7 @@ function PlayerWithdrawals() {
                       </td>
                       <td className={cx(tdClass, 'text-base font-extrabold tabular-nums')}>
                         {money(w.amount)}
-                        {w.wallet === 'deposit' && <p><Badge tone="gold">From Deposit</Badge></p>}
+
                         {Number(w.fee ?? 0) > 0 && <p className="text-xs font-semibold text-muted-foreground">send {money(w.payout_amount ?? w.amount)} · fee {money(w.fee!)}</p>}
                       </td>
                       <td className={tdClass}>
@@ -287,7 +283,7 @@ function PlayerWithdrawals() {
               <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Amount</p>
               <p className="mt-1 text-2xl font-extrabold tabular-nums">{money(acting.w.amount)}</p>
             </div>
-            <p className="text-muted-foreground">The full amount (no fee) goes straight back to the player’s Winnings wallet and they’re told why.</p>
+            <p className="text-muted-foreground">The full amount (no fee) goes straight back to the player’s wallet and they’re told why.</p>
             <Field label="Reason" hint="Shown to the player.">
               <TextInput value={text} onChange={(e) => setText(e.target.value)} placeholder="The account name doesn’t match your verified name" />
             </Field>
@@ -304,9 +300,6 @@ function ContextCell({ c, wide }: { c: Context; wide?: boolean }) {
     <div className={cx('space-y-0.5', wide && 'rounded-xl border border-border p-3')}>
       <p>Deposited <b>{money(c.deposits)}</b> · paid out <b>{money(c.paid_out)}</b></p>
       <p>Net in <b className={net < 0 ? 'text-live' : 'text-win'}>{money(c.net)}</b> · balance {money(c.balance)}</p>
-      {c.winnings_balance != null && (
-        <p className="text-muted-foreground">Deposit {money(c.deposit_balance!)} · Bonus {money(c.bonus_balance!)} · Winnings {money(c.winnings_balance)}</p>
-      )}
       {Number(c.bonus_locked) > 0 && <p className="text-gold">Bonus locked {money(c.bonus_locked)}</p>}
       {c.big_wins_7d.length > 0 && (
         <p className="text-muted-foreground">Big wins (7d): {c.big_wins_7d.map((w) => money(w.amount)).join(', ')}</p>

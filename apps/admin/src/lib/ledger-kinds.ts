@@ -22,7 +22,8 @@ export const LEDGER_KINDS: Record<string, { label: string; tone: string }> = {
 /** The three player wallets. Only Winnings can be withdrawn. */
 export const WALLETS = ['deposit', 'bonus', 'winnings'] as const;
 export type WalletId = typeof WALLETS[number];
-export const WALLET_LABEL: Record<WalletId, string> = { deposit: 'Deposit', bonus: 'Bonus', winnings: 'Winnings' };
+// One wallet: 'deposit' is the wallet; Bonus and Winnings only appear on entries from before the merge.
+export const WALLET_LABEL: Record<WalletId, string> = { deposit: 'Wallet', bonus: 'Bonus (old)', winnings: 'Winnings (old)' };
 
 export const kindLabel = (kind: string) => LEDGER_KINDS[kind]?.label ?? kind;
 export const kindTone = (kind: string) => LEDGER_KINDS[kind]?.tone ?? 'text-muted-foreground';
