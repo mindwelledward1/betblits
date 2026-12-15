@@ -9,6 +9,8 @@ import { fetchSiteThemeCss } from '@/lib/site-theme';
 import { fetchSiteIdentity } from '@/lib/site-identity';
 import { IdentityProvider } from '@/lib/identity-context';
 import { PageLoader } from '@/components/page-loader';
+import { MaintenanceGate } from '@/components/maintenance-gate';
+import { NO_MAINTENANCE, fetchMaintenance } from '@/lib/maintenance';
 import { DEFAULT_DESCRIPTION, SITE_URL, jsonLdHtml, siteJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -74,7 +76,7 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const [themeCss, identity] = await Promise.all([fetchSiteThemeCss(), fetchSiteIdentity()]);
+  const [themeCss, identity, maintenance] = await Promise.all([fetchSiteThemeCss(), fetchSiteIdentity(), fetchMaintenance()]);
   return (
     <html lang="en" data-theme="light" suppressHydrationWarning>
       <head>
@@ -89,10 +91,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <SiteSplash />
           <PageLoader />
           <ServiceWorkerRegistration />
-          <AgeGate />
-          <Providers>
-            <AppShell>{children}</AppShell>
-          </Providers>
+          {/* Admin → Maintenance: a full-screen notice replaces the site while it's on. */}
+          <MaintenanceGate initial={maintenance ?? NO_MAINTENANCE}>
+            <AgeGate />
+            <Providers>
+              <AppShell>{children}</AppShell>
+            </Providers>
+          </MaintenanceGate>
         </IdentityProvider>
       </body>
     </html>
