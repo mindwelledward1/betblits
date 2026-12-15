@@ -10,7 +10,7 @@ import { formatOdds, useSettings } from '@/lib/settings-context';
  */
 export function OddsButton({
   eventId, eventName, selection = 'home', odds, label, move, size = 'md', disabled = false, className = '', outcome,
-  stackOnMobile = false, title,
+  stackOnMobile = false, stacked = false, title,
 }: {
   /** Full wording for a shortened label (tooltip / screen readers). */
   title?: string;
@@ -28,6 +28,8 @@ export function OddsButton({
   size?: 'sm' | 'md' | 'lg';
   /** Put the caption above the price on phones (narrow 3-column rows). */
   stackOnMobile?: boolean;
+  /** Caption above the price on every screen (match-list rows). */
+  stacked?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
@@ -51,7 +53,14 @@ export function OddsButton({
   }, [price]);
 
   const shownMove = flash ?? move;
-  const sizing = size === 'lg' ? 'min-h-14 px-3 text-base' : size === 'sm' ? 'min-h-11 px-3 py-2 text-[13.5px]' : 'min-h-11 px-2 text-[13.5px]';
+  const sizing = stacked
+    ? 'min-h-[60px] px-1 py-1.5 text-[14px]'
+    : size === 'lg' ? 'min-h-14 px-3 text-base' : size === 'sm' ? 'min-h-11 px-3 py-2 text-[13.5px]' : 'min-h-11 px-2 text-[13.5px]';
+  const layout = stacked
+    ? 'flex-col justify-center gap-1'
+    : !label ? 'justify-center'
+      : stackOnMobile ? 'flex-col justify-center gap-0.5 py-1.5 sm:flex-row sm:justify-between sm:gap-2 sm:py-2'
+        : 'justify-between gap-2';
 
   if (!available) {
     // Can't be played right now: the price stays on screen, greyed out and not tappable (no padlocks).
@@ -59,7 +68,7 @@ export function OddsButton({
       <span
         title="Not available right now"
         className={`flex cursor-not-allowed select-none items-center rounded-lg bg-odds/40 text-muted-foreground/50 ${
-          label ? (stackOnMobile ? 'flex-col justify-center gap-0.5 sm:flex-row sm:justify-between' : 'justify-between gap-2') : 'justify-center'
+          label ? layout : 'justify-center'
         } ${sizing} ${className}`}
         aria-disabled="true"
         aria-label={`${label ? `${label}: ` : ''}${Number.isFinite(price) ? `${formatOdds(price, oddsFormat)}, ` : ''}not available right now`}
@@ -84,11 +93,7 @@ export function OddsButton({
       aria-pressed={active}
       title={title}
       aria-label={title ? `${title} ${formatOdds(price, oddsFormat)}` : undefined}
-      className={`relative flex items-center rounded-lg font-extrabold tabular-nums transition-colors ${
-        !label ? 'justify-center'
-          : stackOnMobile ? 'flex-col justify-center gap-0.5 py-1.5 sm:flex-row sm:justify-between sm:gap-2 sm:py-2'
-            : 'justify-between gap-2'
-      } ${sizing} ${
+      className={`relative flex items-center rounded-lg font-extrabold tabular-nums transition-colors ${layout} ${sizing} ${
         active
           ? 'bg-secondary text-secondary-foreground shadow-[0_4px_14px_color-mix(in_srgb,var(--secondary)_45%,transparent)]'
           : 'bg-odds text-foreground hover:bg-odds-hover'
@@ -96,10 +101,13 @@ export function OddsButton({
     >
       {label && (
         <span className={`max-w-full text-[11px] font-bold ${
-          stackOnMobile ? 'line-clamp-3 hyphens-auto text-center leading-tight [overflow-wrap:anywhere] sm:line-clamp-2 sm:text-left' : 'line-clamp-2 break-words text-left leading-tight'
-        } ${active ? 'text-white/75' : 'text-muted-foreground'}`}>{label}</span>
+          stacked ? 'text-center text-[13px] leading-tight' : stackOnMobile ? 'line-clamp-3 hyphens-auto text-center leading-tight [overflow-wrap:anywhere] sm:line-clamp-2 sm:text-left' : 'line-clamp-2 break-words text-left leading-tight'
+        } ${active ? 'text-white/85' : stacked ? 'text-foreground' : 'text-muted-foreground'}`}>{label}</span>
       )}
-      <span className="flex items-center gap-1">
+      {/* The price sits in a pill: green outline, white once picked. */}
+      <span className={`flex items-center gap-1 rounded-full border-2 px-2 py-px leading-tight ${
+        active ? 'border-white/90 text-white' : 'border-win text-win'
+      }`}>
         {shownMove && (
           <span className={`text-[8px] ${active ? 'text-white/80' : shownMove === 'up' ? 'text-win' : 'text-down'}`}>
             {shownMove === 'up' ? '▲' : '▼'}

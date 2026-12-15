@@ -48,7 +48,7 @@ class SiteIdentitySerializer(serializers.ModelSerializer):
     class Meta:
         model = SiteIdentity
         fields = [
-            'site_name', 'tagline', 'logo_url', 'license_text', 'whatsapp_number',
+            'site_name', 'tagline', 'logo_url', 'license_text', 'whatsapp_number', 'whatsapp_group_url',
             'legal_name', 'registered_address', 'support_email', 'governing_law', 'dispute_body',
             'page_loader_seconds', 'updated_at', 'updated_by_username',
         ]
@@ -57,6 +57,14 @@ class SiteIdentitySerializer(serializers.ModelSerializer):
     def validate_logo_url(self, value):
         if value and not _LOGO_URL_RE.match(value.strip()):
             raise serializers.ValidationError('must be an http(s):// URL or a site-relative path')
+        return value
+
+    def validate_whatsapp_group_url(self, value):
+        # Only WhatsApp invite links, so the button can't be pointed anywhere else.
+        value = (value or '').strip()
+        if value and not re.fullmatch(r'https://(chat\.whatsapp\.com|(www\.)?whatsapp\.com/channel)/[A-Za-z0-9_-]+/?', value):
+            raise serializers.ValidationError(
+                'must be a WhatsApp group or channel invite link, e.g. https://chat.whatsapp.com/AbCdEf123')
         return value
 
     def validate_whatsapp_number(self, value):

@@ -1,94 +1,55 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { GiAirplane, GiTrophy } from 'react-icons/gi';
-import { FaShieldAlt, FaBolt, FaLock, FaHeadset } from 'react-icons/fa';
-import type { IconType } from 'react-icons';
+import { Suspense } from 'react';
 import { BannerSlider, type Banner } from '@/components/banner-slider';
 import { Carousel, CarouselItem } from '@/components/carousel';
 import { FeaturedMatchCard } from '@/components/event-row';
-import { apiGet } from '@/lib/config';
-import { isLive, isPriced, sortEvents, type EventItem } from '@/lib/sports';
-
-// Brand gradient treatment for a hue (matches the design system's `art()` generator).
-function heroArt(hue: number): string {
-  return `linear-gradient(150deg, hsl(${hue} 58% 30%), hsl(${hue} 64% 12%))`;
-}
-
-const TRUST_BADGES: { label: string; icon: IconType }[] = [
-  { label: 'Instant payouts', icon: FaBolt },
-  { label: 'Secure wallet', icon: FaLock },
-  { label: 'Responsible gaming', icon: FaShieldAlt },
-  { label: '24/7 live support', icon: FaHeadset },
-];
-
-function ProductCard({ href, title, subtitle, icon: Icon, hue, stat }: {
-  href: string; title: string; subtitle: string; icon: IconType; hue: number; stat: string;
-}) {
-  return (
-    <Link
-      href={href}
-      className="group relative flex min-h-[120px] flex-1 flex-col justify-end overflow-hidden rounded-2xl p-4 text-white shadow-lg transition-transform hover:-translate-y-0.5 sm:p-5"
-      style={{ background: heroArt(hue) }}
-    >
-      <Icon
-        size={110}
-        className="absolute -right-4 -top-3 text-white/10 transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110"
-      />
-      <span className="mb-1 flex w-fit items-center gap-1.5 rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold backdrop-blur">
-        <span className="h-1.5 w-1.5 rounded-full bg-win" /> {stat}
-      </span>
-      <p className="text-xl font-black sm:text-2xl">{title}</p>
-      <p className="text-xs font-semibold text-white/75 sm:text-sm">{subtitle}</p>
-    </Link>
-  );
-}
+import { HomeCategories, HomeSearch } from '@/components/home-top';
+import { SportsbookBrowser } from '@/components/sportsbook-browser';
+import { AutoRefresh } from '@/components/auto-refresh';
+import { apiGet, apiGetAll } from '@/lib/config';
+import { isLive, isPriced, isTopEvent, slimEvent, sortEvents, type EventItem } from '@/lib/sports';
 
 // The promo lobby: reachable, but /sportsbook is the landing page search engines should show.
 export const metadata: Metadata = { title: 'Welcome', robots: { index: false, follow: true } };
 
+/**
+ * Home: the sport and game tiles, search, the promo banners, the top matches,
+ * then every match (Live / Top Events / Leagues / Upcoming / Countries) as on
+ * the sportsbook.
+ */
 export default async function LobbyPage() {
-  const [featuredData, eventsData, bannersData] = await Promise.all([
-    // Featured matches are fetched on their own so one far down the kick-off
-    // order is never missed; the soonest priced matches are the fallback.
-    apiGet<EventItem>('/events/?upcoming=true&priced=true&featured=true&page_size=8'),
-    apiGet<EventItem>('/events/?upcoming=true&priced=true&page_size=8'),
+  const [{ rows, failed }, unpriced, bannersData] = await Promise.all([
+    // The same shared, 30-second cached list the sportsbook uses.
+    apiGetAll<EventItem>('/events/?upcoming=true&priced=true&page_size=500', 10, { next: { revalidate: 30 } }),
+    apiGet('/events/?upcoming=true&priced=false&page_size=1', { next: { revalidate: 300 } }),
     apiGet<Banner>('/promotions/banners/?placement=home_hero'),
   ]);
-  const bettable = (data: typeof eventsData) =>
-    ((data.results ?? []) as EventItem[]).filter((ev) => ev.is_open !== false && isPriced(ev));
-  const featured = bettable(featuredData);
-  const events = sortEvents(featured.length > 0 ? featured : bettable(eventsData));
+  const events = rows.map(slimEvent);
+  const open = events.filter((ev) => ev.is_open !== false && isPriced(ev));
+  // Hand-featured matches first, then the leagues ticked for Top Events; else the soonest.
+  const featured = [
+    ...sortEvents(open.filter((ev) => ev.featured)),
+    ...sortEvents(open.filter((ev) => !ev.featured && isTopEvent(ev))),
+  ].slice(0, 8);
+  const topMatches = featured.length > 0 ? featured : sortEvents(open).slice(0, 8);
   const banners = (bannersData.results ?? []) as Banner[];
-  const liveCount = events.filter(isLive).length;
+  const sports = [...new Set(open.map((ev) => ev.sport).filter(Boolean) as string[])];
+  const awaitingOdds = Number(unpriced.count ?? 0);
 
   return (
-    <div className="space-y-8">
-      <div className="grid gap-3 xl:grid-cols-[1fr_340px]">
-        <BannerSlider banners={banners} />
-        <div className="flex gap-3 xl:flex-col">
-          <ProductCard href="/aviator" title="Aviator" subtitle="Cash out before it flies away" icon={GiAirplane} hue={340} stat="Live rounds" />
-          <ProductCard
-            href="/sportsbook"
-            title="Sports"
-            subtitle="Pre-match & in-play odds"
-            icon={GiTrophy}
-            hue={150}
-            stat={liveCount > 0 ? `${liveCount} live now` : 'Top odds'}
-          />
-        </div>
+    <div className="space-y-4">
+      {(events.some(isLive) || failed) && <AutoRefresh seconds={failed ? 10 : 30} />}
+      <div className="-mt-4 sm:mt-0">
+        <HomeCategories sports={sports.length ? sports : ['football']} />
       </div>
+      <HomeSearch />
+      <BannerSlider banners={banners} />
 
-      {events.length > 0 && (
+      {topMatches.length > 0 && (
         <section>
-          <div className="mb-3 flex items-center gap-2">
-            <GiTrophy size={18} className="text-secondary" />
-            <h2 className="text-base font-extrabold sm:text-lg">Top matches</h2>
-            <Link href="/sportsbook" className="ml-auto rounded-lg px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground">
-              All sports
-            </Link>
-          </div>
+          <h2 className="mb-3 text-[22px] font-extrabold">Top matches</h2>
           <Carousel>
-            {events.slice(0, 8).map((ev) => (
+            {topMatches.map((ev) => (
               <CarouselItem key={ev.id}>
                 <FeaturedMatchCard ev={ev} />
               </CarouselItem>
@@ -97,19 +58,19 @@ export default async function LobbyPage() {
         </section>
       )}
 
-      <div className="grid grid-cols-2 gap-3 rounded-2xl border border-border bg-card p-4 text-xs font-semibold text-muted-foreground sm:grid-cols-4">
-        {TRUST_BADGES.map((b) => {
-          const Icon = b.icon;
-          return (
-            <span key={b.label} className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
-                <Icon size={14} />
-              </span>
-              {b.label}
-            </span>
-          );
-        })}
-      </div>
+      {events.length === 0 ? (
+        <div className="rounded-2xl border border-border bg-card p-10 text-center">
+          <p className="mb-1 font-bold">{failed ? 'Getting today’s matches ready' : 'No matches available yet'}</p>
+          <p className="text-sm text-muted-foreground">
+            {failed ? 'The latest fixtures and odds are on their way — this page updates by itself.' : 'Check back soon — new fixtures are added daily.'}
+          </p>
+        </div>
+      ) : (
+        // SportsbookBrowser reads ?tab / ?sport via useSearchParams. Top matches are shown above.
+        <Suspense>
+          <SportsbookBrowser events={events} awaitingOdds={awaitingOdds} />
+        </Suspense>
+      )}
     </div>
   );
 }

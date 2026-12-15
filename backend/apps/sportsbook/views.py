@@ -68,6 +68,19 @@ class EventViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         return EventDetailSerializer if self.action == 'retrieve' else EventSerializer
 
+    @action(detail=False, methods=['get'], url_path='sport-counts')
+    def sport_counts(self, request):
+        """Bettable matches per sport, for the site menu: one cached query instead of a
+        request per sport (which ran into the rate limit for players on shared mobile IPs)."""
+        from django.core.cache import cache
+        counts = cache.get('sportsbook:sport-counts')
+        if counts is None:
+            rows = (services.list_events(upcoming=True, priced=True)
+                    .order_by().values('sport').annotate(n=Count('id')))
+            counts = {r['sport']: r['n'] for r in rows}
+            cache.set('sportsbook:sport-counts', counts, 60)
+        return Response(counts)
+
     def get_permissions(self):
         if self.action in (
             'create', 'update', 'partial_update', 'destroy', 'settle', 'settle_score', 'settle_market',

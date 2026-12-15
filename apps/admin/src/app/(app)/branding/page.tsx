@@ -24,6 +24,7 @@ interface IdentityResponse {
   logo_url: string;
   license_text: string;
   whatsapp_number: string;
+  whatsapp_group_url: string;
   page_loader_seconds: string;
   legal_name: string;
   registered_address: string;
@@ -40,6 +41,7 @@ const DEFAULT_IDENTITY: IdentityResponse = {
   logo_url: '',
   license_text: '',
   whatsapp_number: '',
+  whatsapp_group_url: '',
   page_loader_seconds: '3.0',
   legal_name: '',
   registered_address: '',
@@ -266,6 +268,7 @@ function IdentitySection() {
         logo_url: form.logo_url,
         license_text: form.license_text,
         whatsapp_number: form.whatsapp_number,
+        whatsapp_group_url: form.whatsapp_group_url,
         page_loader_seconds: form.page_loader_seconds,
         legal_name: form.legal_name,
         registered_address: form.registered_address,
@@ -364,6 +367,19 @@ function IdentitySection() {
               />
               <p className="text-xs text-muted-foreground">
                 Full international number with country code. Players get a WhatsApp support button on every page that opens a chat with this number. Leave blank to hide the button.
+              </p>
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-sm font-medium">WhatsApp group link</label>
+              <input
+                value={form.whatsapp_group_url}
+                onChange={(e) => set('whatsapp_group_url', e.target.value)}
+                placeholder="https://chat.whatsapp.com/…"
+                inputMode="url"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+              <p className="text-xs text-muted-foreground">
+                The invite link to your WhatsApp group or channel. Players see a green &quot;Join our WhatsApp group&quot; button on the website. Leave blank to hide it.
               </p>
             </div>
             <div className="space-y-1 sm:col-span-2">

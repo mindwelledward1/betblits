@@ -22,7 +22,8 @@ const ITEMS: { href: string; label: string; icon?: IconType; live?: boolean }[] 
 export function MobileQuickNav() {
   const pathname = usePathname();
   // Account pages have their own tab strip; auth pages stay focused on the form.
-  if (pathname.startsWith('/account') || ['/login', '/register', '/forgot-password', '/reset-password'].includes(pathname)) {
+  // Home has its own row of sport and game tiles.
+  if (pathname === '/home' || pathname.startsWith('/account') || ['/login', '/register', '/forgot-password', '/reset-password'].includes(pathname)) {
     return null;
   }
 
