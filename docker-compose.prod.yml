@@ -124,6 +124,19 @@ services:
     networks: [edge]
 
   # ---------------------------------------------------------------------------
+  # Virtual football — kick-offs, results and settlement (exactly one instance)
+  # ---------------------------------------------------------------------------
+  virtuals:
+    <<: *restart
+    image: slykcasino/django:latest
+    env_file: .env.prod
+    command: python manage.py run_virtuals
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
+    networks: [edge]
+
+  # ---------------------------------------------------------------------------
   # Backend — Erlang realtime engine
   # ---------------------------------------------------------------------------
   erlang:

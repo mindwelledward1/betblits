@@ -48,6 +48,7 @@ DOMAIN_APPS = [
     'apps.risk',
     'apps.revenue',
     'apps.chatbot',
+    'apps.virtuals',
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + DOMAIN_APPS

@@ -23,6 +23,7 @@ api_patterns = [
     path('', include('apps.risk.urls')),           # admin/risk/ (fraud engine)
     path('', include('apps.revenue.urls')),        # admin/revenue-share/ (house revenue share)
     path('', include('apps.chatbot.urls')),        # chatbot/ (WhatsApp betting)
+    path('', include('apps.virtuals.urls')),       # virtual/ (virtual football)
     path('health/', views.health),
     path('admin/stats/', views.admin_stats),
     path('admin/analytics/', views.admin_analytics),
