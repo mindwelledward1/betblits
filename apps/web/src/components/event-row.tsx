@@ -206,7 +206,7 @@ export function FeaturedMatchCard({ ev: snapshot }: { ev: EventItem }) {
   const SportIcon = sport.icon;
 
   return (
-    <div className="flex h-full w-[260px] flex-col rounded-xl border border-border bg-card px-2.5 py-2 shadow-sm transition-colors hover:border-secondary/50 sm:w-[290px]">
+    <div className="flex h-full w-[290px] flex-col rounded-xl border border-border bg-card px-2.5 py-2 shadow-sm transition-colors hover:border-secondary/50 sm:w-[310px]">
       <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-muted-foreground">
         {SportIcon && <SportIcon size={12} className="shrink-0 text-foreground" />}
         <span className="min-w-0 truncate">{ev.league?.name || sport.label}</span>
@@ -233,20 +233,17 @@ export function FeaturedMatchCard({ ev: snapshot }: { ev: EventItem }) {
           )}
         </span>
       </Link>
-      <div className="mt-auto flex items-center gap-1.5">
-        <div className="grid flex-1 grid-cols-3 gap-1">
-          <OddsButton eventId={ev.id} eventName={ev.name} selection="home" odds={priced ? ev.odds : null} label="1" move={moves.home ?? homeMove(ev)} disabled={closed} className="!min-h-9" />
-          <OddsButton eventId={ev.id} eventName={ev.name} selection="draw" odds={priced && shape === '1x2' ? ev.odds_draw : null} label="X" move={moves.draw} disabled={closed} className="!min-h-9" />
-          <OddsButton eventId={ev.id} eventName={ev.name} selection="away" odds={priced && shape !== 'single' ? ev.odds_away : null} label="2" move={moves.away} disabled={closed} className="!min-h-9" />
-        </div>
-        <Link
-          href={`/sportsbook/${ev.id}`}
-          aria-label={ev.markets_count ? `${ev.markets_count} more markets` : 'All markets'}
-          className="flex h-9 shrink-0 items-center gap-0.5 rounded-lg px-1 text-[12px] font-extrabold text-secondary"
-        >
-          {ev.markets_count ? `+${ev.markets_count}` : ''}<BsChevronRight size={11} />
-        </Link>
+      <div className="mt-auto grid grid-cols-3 gap-1">
+        <OddsButton eventId={ev.id} eventName={ev.name} selection="home" odds={priced ? ev.odds : null} label="1" move={moves.home ?? homeMove(ev)} disabled={closed} className="!min-h-9" />
+        <OddsButton eventId={ev.id} eventName={ev.name} selection="draw" odds={priced && shape === '1x2' ? ev.odds_draw : null} label="X" move={moves.draw} disabled={closed} className="!min-h-9" />
+        <OddsButton eventId={ev.id} eventName={ev.name} selection="away" odds={priced && shape !== 'single' ? ev.odds_away : null} label="2" move={moves.away} disabled={closed} className="!min-h-9" />
       </div>
+      <Link
+        href={`/sportsbook/${ev.id}`}
+        className="mt-1 inline-flex items-center gap-0.5 self-start text-[12px] font-extrabold text-secondary"
+      >
+        {ev.markets_count ? `+${ev.markets_count} more markets` : 'All markets'}<BsChevronRight size={11} />
+      </Link>
     </div>
   );
 }
