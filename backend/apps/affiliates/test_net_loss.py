@@ -134,9 +134,10 @@ class NetLossTests(Base):
     def test_aviator_and_casino_count_bonus_play_never_does(self):
         self.fund(self.c1)
         self.play(self.c1, D1, '40', won='10', kind=('casino_debit', 'casino_credit'))    # Aviator: net 30
-        with patch('django.utils.timezone.now', return_value=at(D1, 1)):
-            wallet.credit(player_id=self.c1.id, amount=D('500'), kind='bonus', bucket='bonus', idempotency_key='b')
-        self.play(self.c1, D1, '200', bucket='bonus')                                     # lost bonus: not money
+        with wallet.legacy_buckets():                                                     # from before one wallet
+            with patch('django.utils.timezone.now', return_value=at(D1, 1)):
+                wallet.credit(player_id=self.c1.id, amount=D('500'), kind='bonus', bucket='bonus', idempotency_key='b')
+            self.play(self.c1, D1, '200', bucket='bonus')                                 # lost bonus: not money
         self.close()
         d = self.day(D1)
         # Aviator is its own tally at the programme's Aviator rate (1%): 1% of 30.
@@ -174,7 +175,7 @@ class NetLossTests(Base):
     def test_bonus_turned_into_winnings_is_a_cost(self):
         self.fund(self.c1)
         self.play(self.c1, D1, '100')
-        with patch('django.utils.timezone.now', return_value=at(D1, 14)):
+        with wallet.legacy_buckets(), patch('django.utils.timezone.now', return_value=at(D1, 14)):
             wallet.credit(player_id=self.c1.id, amount=D('40'), kind='bonus_conversion', bucket='winnings', idempotency_key='cv')
         self.close()
         self.assertEqual(self.day(D1).net_loss, D('60.00'))

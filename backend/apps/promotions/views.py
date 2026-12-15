@@ -461,3 +461,15 @@ class PromoCodeCheckView(APIView):
                                                                    player_id=player.id, amount=amount)})
         except promo_codes.PromoError as exc:
             return Response({'valid': False, 'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class MyFreeBetsView(APIView):
+    """Player: the free bets they can use now (soonest to expire first)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from . import free_bets
+        player = accounts_services.get_current_player(request)
+        if player is None:
+            return Response([])
+        return Response([free_bets.payload(fb) for fb in free_bets.available(player.id)])

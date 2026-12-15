@@ -189,6 +189,9 @@ class JetFreeBet(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.AVAILABLE, db_index=True)
     expires_at = models.DateTimeField()
     bet = models.OneToOneField(JetBet, null=True, blank=True, on_delete=models.SET_NULL, related_name='free_bet')
+    # A deposit-promotion free bet (promotions.FreeBet) the player chose to play
+    # here: its win is paid by that ticket's rules (capped, into the wallet).
+    ticket = models.ForeignKey('promotions.FreeBet', null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

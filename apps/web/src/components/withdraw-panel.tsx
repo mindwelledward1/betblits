@@ -26,18 +26,15 @@ interface Quote { wallet: Source; amount: string; fee_percent: string; fee: stri
 const TONE: Record<Withdrawal['status'], 'default' | 'secondary' | 'destructive'> = {
   requested: 'secondary', paid: 'default', rejected: 'destructive', cancelled: 'secondary',
 };
-const SOURCE_LABEL: Record<Source, string> = { winnings: 'Winnings', deposit: 'Deposit' };
 const input = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-secondary';
 
-/** Ask to be paid out: choose the wallet it comes from (Winnings, or Deposit
- *  at a much higher fee), see the amount, fee and what you'll receive, then
- *  confirm. Payouts are sent by the BetBlits team, so a request waits until
- *  they mark it paid. The server works out and records the fee. */
+/** Ask to be paid out of the wallet (no fee): see the amount, then confirm.
+ *  Payouts are sent by the BetBlits team, so a request waits until they mark
+ *  it paid. */
 export function WithdrawPanel({ onChanged }: { onChanged: () => void }) {
   const { accessToken } = useAuth();
   const { data, refetch } = useApi<Mine>('/wallet/withdrawals/');
   const { data: wallets } = useWallets();
-  const [source, setSource] = useState<Source | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('ecocash');
   const [number, setNumber] = useState('');
@@ -48,15 +45,14 @@ export function WithdrawPanel({ onChanged }: { onChanged: () => void }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const isBank = method === 'bank';
   const limits = data?.limits;
-  const feeFor: Record<Source, string | undefined> = { winnings: limits?.fee_percent, deposit: limits?.deposit_fee_percent };
 
   async function review(e: React.FormEvent) {
     e.preventDefault();
-    if (!accessToken || !source) return;
+    if (!accessToken) return;
     setBusy(true); setMsg(null);
-    const res = await authedPost<Quote>('/wallet/withdraw/quote/', { amount, wallet: source }, accessToken);
+    const res = await authedPost<Quote>('/wallet/withdraw/quote/', { amount }, accessToken);
     setBusy(false);
-    if (res.error || !res.data) { setMsg({ ok: false, text: res.error ?? 'Could not work out the fee.' }); return; }
+    if (res.error || !res.data) { setMsg({ ok: false, text: res.error ?? 'Could not check this amount.' }); return; }
     setQuote(res.data);
   }
 
@@ -64,22 +60,21 @@ export function WithdrawPanel({ onChanged }: { onChanged: () => void }) {
     if (!accessToken || !quote) return;
     setBusy(true); setMsg(null);
     const { error } = await authedPost('/wallet/withdraw/', {
-      amount: quote.amount, wallet: quote.wallet, method, account_number: number, account_name: name,
+      amount: quote.amount, method, account_number: number, account_name: name,
       ...(isBank ? { bank_name: bank } : {}),
     }, accessToken);
     setBusy(false);
     if (error) { setMsg({ ok: false, text: error }); setQuote(null); return; }
-    setMsg({ ok: true, text: `Request sent — $${quote.amount} is on hold from your ${SOURCE_LABEL[quote.wallet]} wallet and `
+    setMsg({ ok: true, text: `Request sent — $${quote.amount} is on hold from your wallet and `
       + `$${quote.payout_amount} will be paid to your ${data?.methods.find((m) => m.id === method)?.label ?? method} shortly.` });
     setQuote(null); setAmount('');
     refetch(); onChanged();
   }
 
   async function cancel(w: Withdrawal) {
-    const where = SOURCE_LABEL[w.wallet ?? 'winnings'];
-    if (!accessToken || !confirm(`Cancel this withdrawal? The money goes back to your ${where} wallet.`)) return;
+    if (!accessToken || !confirm('Cancel this withdrawal? The money goes back to your wallet.')) return;
     const { error } = await authedPost(`/wallet/withdrawals/${w.id}/cancel/`, {}, accessToken);
-    setMsg(error ? { ok: false, text: error } : { ok: true, text: `Cancelled — the money is back in your ${where} wallet.` });
+    setMsg(error ? { ok: false, text: error } : { ok: true, text: 'Cancelled — the money is back in your wallet.' });
     refetch(); onChanged();
   }
 
@@ -90,19 +85,9 @@ export function WithdrawPanel({ onChanged }: { onChanged: () => void }) {
         <div className="space-y-3 rounded-xl border border-border p-4">
           <p className="text-sm font-semibold">Check before you confirm</p>
           <dl className="space-y-1.5 text-sm">
-            <div className="flex justify-between"><dt className="text-muted-foreground">From</dt><dd className="font-semibold">{SOURCE_LABEL[quote.wallet]} wallet</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Withdrawal amount</dt><dd className="font-semibold tabular-nums">${quote.amount}</dd></div>
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Withdrawal fee ({Number(quote.fee_percent)}%)</dt>
-              <dd className={`font-semibold tabular-nums ${quote.wallet === 'deposit' ? 'text-down' : ''}`}>−${quote.fee}</dd>
-            </div>
             <div className="flex justify-between border-t border-border pt-1.5"><dt className="font-bold">You receive</dt><dd className="text-lg font-extrabold tabular-nums text-win">${quote.payout_amount}</dd></div>
           </dl>
-          {quote.wallet === 'deposit' && (
-            <p className="rounded-lg bg-down/10 px-3 py-2 text-xs font-semibold text-down">
-              Withdrawing deposited money costs {Number(quote.fee_percent)}% — you lose ${quote.fee}. Winnings cost only {Number(limits?.fee_percent ?? 0)}%.
-            </p>
-          )}
           <div className="flex gap-2">
             <button onClick={() => setQuote(null)} disabled={busy} className="flex-1 rounded-md border border-border px-4 py-2 text-sm font-semibold">Back</button>
             <button onClick={() => void confirmWithdrawal()} disabled={busy}
@@ -113,19 +98,9 @@ export function WithdrawPanel({ onChanged }: { onChanged: () => void }) {
         </div>
       ) : (
         <form onSubmit={review} className="grid gap-2 sm:grid-cols-2">
-          <fieldset className="grid grid-cols-2 gap-2 sm:col-span-2">
-            <legend className="mb-1 text-xs font-semibold text-muted-foreground">Withdraw from</legend>
-            {(['winnings', 'deposit'] as Source[]).map((s) => (
-              <button key={s} type="button" onClick={() => setSource(s)} aria-pressed={source === s}
-                className={`rounded-lg border px-3 py-2 text-left ${source === s ? 'border-secondary bg-secondary/10' : 'border-border hover:bg-muted'}`}>
-                <span className="block text-xs font-bold">{SOURCE_LABEL[s]} wallet</span>
-                <span className="block text-sm font-extrabold tabular-nums">${Number(wallets?.wallets?.[s]?.balance ?? 0).toFixed(2)}</span>
-                <span className={`block text-[11px] ${s === 'deposit' ? 'font-semibold text-down' : 'text-muted-foreground'}`}>
-                  {feeFor[s] != null ? `${Number(feeFor[s])}% fee` : ''}
-                </span>
-              </button>
-            ))}
-          </fieldset>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            In your wallet: <b className="tabular-nums text-foreground">${Number(wallets?.balance ?? 0).toFixed(2)}</b> · no withdrawal fee
+          </p>
           <input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" aria-label="Amount" className={input} required />
           <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Send to" className={input}>
             {(data?.methods ?? [{ id: 'ecocash', label: 'EcoCash' }]).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -134,18 +109,17 @@ export function WithdrawPanel({ onChanged }: { onChanged: () => void }) {
             aria-label={isBank ? 'Account number' : 'Mobile number'} inputMode={isBank ? 'text' : 'tel'} className={input} required />
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name on the account" aria-label="Account name" className={input} required={isBank} />
           {isBank && <input value={bank} onChange={(e) => setBank(e.target.value)} placeholder="Bank, e.g. CBZ" aria-label="Bank" className={`${input} sm:col-span-2`} required />}
-          <button type="submit" disabled={busy || !source || !amount || !number}
+          <button type="submit" disabled={busy || !amount || !number}
             className="flex items-center justify-center gap-1.5 rounded-md bg-secondary px-4 py-2 text-sm font-bold text-secondary-foreground disabled:opacity-50 sm:col-span-2">
-            {busy ? 'Working out the fee…' : source ? 'Review withdrawal' : 'Choose a wallet to withdraw from'}
+            {busy ? 'Checking…' : 'Review withdrawal'}
           </button>
         </form>
       )}
       <p className="text-xs text-muted-foreground">
-        Bonus money can’t be withdrawn.
         {limits && <> Per request ${limits.min}–${limits.max}{limits.left_today ? `; $${limits.left_today} left today` : ''}. </>}
         The amount is held as soon as you ask and our team sends it — usually within a few hours.
-        {source === 'winnings' && limits && Number(limits.turnover_left ?? 0) > 0 && (
-          <b className="mt-1 block text-gold">Bet ${limits.turnover_left} more (sports or Aviator) to unlock withdrawals from Winnings.</b>
+        {limits && Number(limits.turnover_left ?? 0) > 0 && (
+          <b className="mt-1 block text-gold">Deposits must be bet before they can be withdrawn: bet ${limits.turnover_left} more (sports or Aviator) to unlock all of your wallet.</b>
         )}
       </p>
       {msg && <p className={`text-sm ${msg.ok ? 'text-win' : 'text-down'}`}>{msg.text}</p>}
@@ -156,7 +130,6 @@ export function WithdrawPanel({ onChanged }: { onChanged: () => void }) {
             <li key={w.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
               <span className="font-semibold tabular-nums">${w.amount}</span>
               {Number(w.fee ?? 0) > 0 && <span className="text-xs text-muted-foreground">(${w.payout_amount} after ${w.fee} fee)</span>}
-              {w.wallet && <span className="text-xs text-muted-foreground">from {SOURCE_LABEL[w.wallet]}</span>}
               <span className="text-muted-foreground">{w.legacy ? 'Earlier withdrawal — our team will contact you' : `${w.method_label} ${w.account_number}`}</span>
               <Badge variant={TONE[w.status]}>{w.status_label}</Badge>
               <span className="ml-auto text-xs text-muted-foreground">{new Date(w.created_at).toLocaleString()}</span>

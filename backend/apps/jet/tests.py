@@ -509,151 +509,69 @@ class BotChatTests(TestCase):
         self.assertTrue(rows and all((r['kind'], r['player_id']) == ('bot', None) for r in rows))
 
 
-class AutoWalletTests(TestCase):
-    """Aviator picks the wallet itself: Deposit first, then Winnings — switching
-    when Deposit is used up and splitting a stake that Deposit only partly covers."""
+class OneWalletTests(TestCase):
+    """Aviator stakes come from the one wallet and pay back into it."""
 
     def setUp(self):
-        self.player, _ = _player('rudo', funds='8')            # $8 in Deposit
+        self.player, _ = _player('rudo', funds='8')
         wallet_services.credit(player_id=self.player.id, amount=D('20'), kind='casino_credit', bucket='winnings',
-                               idempotency_key='seed:rudo:win')  # $20 in Winnings
+                               idempotency_key='seed:rudo:win')  # old code naming Winnings: lands in the one wallet
         self.now = timezone.now()
         self.rnd = _round(now=self.now)
 
-    def buckets(self):
-        w = wallet_services.get_balance_dto(self.player.id)
-        return w.deposit, w.winnings
+    def balance(self):
+        return wallet_services.get_balance(self.player.id)
 
-    def test_deposit_first_then_splits_then_switches(self):
-        first = services.place_bet(player=self.player, stake='5', slot=1, now=self.now)          # wallet omitted
-        self.assertEqual((first.wallet, services.bet_parts(first)), ('deposit', {'deposit': D('5.00')}))
-        second = services.place_bet(wallet='auto', player=self.player, stake='5', slot=2, now=self.now)  # $3 left in Deposit
-        self.assertEqual(services.bet_parts(second), {'deposit': D('3.00'), 'winnings': D('2.00')})
-        self.assertEqual(self.buckets(), (D('0.00'), D('18.00')))
-        nxt = _round(now=self.now + timedelta(minutes=5))
-        third = services.place_bet(wallet='auto', player=self.player, stake='4', slot=1, now=self.now + timedelta(minutes=5))
-        self.assertEqual((third.round_id, third.wallet, services.bet_parts(third)), (nxt.id, 'winnings', {'winnings': D('4.00')}))
-
-    def test_split_cashout_returns_each_part_profit_to_winnings(self):
-        bet = services.place_bet(wallet='auto', player=self.player, stake='10', slot=1, now=self.now)  # 8 + 2
-        self.assertEqual(self.buckets(), (D('0.00'), D('18.00')))
-        services._pay(bet, D('2.00'), JetSettings.load(), self.now)
-        # $8 back to Deposit; $2 back + $10 profit to Winnings.
-        self.assertEqual(self.buckets(), (D('8.00'), D('30.00')))
-
-    def test_split_refund_on_cancel(self):
-        bet = services.place_bet(wallet='auto', player=self.player, stake='10', slot=1, now=self.now)
-        services.cancel_bet(player_id=self.player.id, bet_id=bet.id, now=self.now)
-        self.assertEqual(self.buckets(), (D('8.00'), D('20.00')))
-
-    def test_single_wallet_cashout_unchanged(self):
-        bet = services.place_bet(wallet='auto', player=self.player, stake='5', slot=1, now=self.now)
-        services._pay(bet, D('2.00'), JetSettings.load(), self.now)
-        self.assertEqual(self.buckets(), (D('8.00'), D('25.00')))   # stake back to Deposit, profit to Winnings
-
-    def test_more_than_both_wallets_together(self):
-        with self.assertRaisesMessage(wallet_services.InsufficientFunds, '$28.00'):
-            services.place_bet(wallet='auto', player=self.player, stake='30', slot=1, now=self.now)
-        self.assertEqual(self.buckets(), (D('8.00'), D('20.00')))
-
-    def test_empty_wallets(self):
-        broke = account_services.create_player(username='broke')
-        with self.assertRaises(wallet_services.InsufficientFunds):
-            services.place_bet(wallet='auto', player=broke, stake='1', slot=1, now=self.now)
-
-    def test_bonus_needs_bonus_money_and_the_setting(self):
-        with self.assertRaises(wallet_services.InsufficientFunds):           # no bonus money
-            services.place_bet(wallet='bonus', player=self.player, stake='1', slot=1, now=self.now)
-        from apps.wallet.models import WalletRules
-        WalletRules.objects.filter(pk=WalletRules.load().pk).update(bonus_aviator_stake=D('0'))
-        with self.assertRaisesMessage(services.JetError, 'only be used on sports'):
-            services.place_bet(wallet='bonus', player=self.player, stake='1', slot=1, now=self.now)
-
-    def test_ledger_has_a_debit_per_wallet(self):
+    def test_one_debit_from_the_wallet(self):
         from apps.wallet.models import LedgerEntry
+        self.assertEqual(self.balance(), D('28.00'))
         bet = services.place_bet(wallet='auto', player=self.player, stake='10', slot=1, now=self.now)
         rows = LedgerEntry.objects.filter(reference=f'jet:round:{self.rnd.id}:bet:{bet.id}', kind='casino_debit')
-        self.assertEqual(sorted((r.bucket, r.amount) for r in rows), [('deposit', D('-8.00')), ('winnings', D('-2.00'))])
+        self.assertEqual([(r.bucket, r.amount) for r in rows], [('deposit', D('-10.00'))])
+        self.assertEqual(self.balance(), D('18.00'))
+
+    def test_cashout_and_cancel_go_back_to_the_wallet(self):
+        bet = services.place_bet(wallet='winnings', player=self.player, stake='10', slot=1, now=self.now)
+        services._pay(bet, D('2.00'), JetSettings.load(), self.now)
+        self.assertEqual(self.balance(), D('38.00'))                       # 28 - 10 + 20
+        other = services.place_bet(player=self.player, stake='5', slot=2, now=self.now)
+        services.cancel_bet(player_id=self.player.id, bet_id=other.id, now=self.now)
+        self.assertEqual(self.balance(), D('38.00'))
+
+    def test_more_than_the_wallet(self):
+        with self.assertRaises(wallet_services.InsufficientFunds):
+            services.place_bet(wallet='auto', player=self.player, stake='30', slot=1, now=self.now)
+        self.assertEqual(self.balance(), D('28.00'))
 
 
-
-class AviatorBonusTests(TestCase):
-    """Bonus money in Aviator: fixed $0.10 bets from the Bonus wallet that pay the
-    profit only into a pot, claimed to Deposit (any amount) or Winnings (capped)."""
+class PromoFreeBetTests(TestCase):
+    """A deposit-promotion free bet played in Aviator: no money taken, the
+    profit (capped) paid into the wallet, given back if the bet is cancelled."""
 
     def setUp(self):
-        from apps.wallet.models import WalletRules
+        from apps.promotions import free_bets
         self.player, _ = _player('tari', funds='5')
-        wallet_services.credit(player_id=self.player.id, amount=D('1'), kind='bonus', idempotency_key='seed:tari:bonus')
         self.now = timezone.now()
         self.rnd = _round(crash='10.00', now=self.now)
-        self.rules = WalletRules.load()
+        self.fb = free_bets.issue(player_id=self.player.id, count=1, amount=D('1'), max_win=D('3'))[0]
 
-    def w(self):
-        d = wallet_services.get_balance_dto(self.player.id)
-        return d.deposit, d.bonus, d.winnings
+    def test_a_win_pays_capped_profit_only(self):
+        bet = services.place_bet(player=self.player, stake='50', slot=1, now=self.now, promo_free_bet_id=self.fb.id)
+        self.assertEqual((bet.stake, wallet_services.get_balance(self.player.id)), (D('1.00'), D('5.00')))
+        services._pay(bet, D('5.00'), JetSettings.load(), self.now)          # 1 x 5 = 5: profit 4, capped at 3
+        self.assertEqual(wallet_services.get_balance(self.player.id), D('8.00'))
+        self.fb.refresh_from_db()
+        self.assertIsNotNone(self.fb.used_at)
 
-    def bet(self, slot=1, stake='5'):
-        return services.place_bet(wallet='bonus', player=self.player, stake=stake, slot=slot, now=self.now)
+    def test_cancel_gives_the_free_bet_back(self):
+        from apps.promotions import free_bets
+        bet = services.place_bet(player=self.player, stake='1', slot=1, now=self.now, promo_free_bet_id=self.fb.id)
+        self.assertEqual(list(free_bets.available(self.player.id)), [])
+        services.cancel_bet(player_id=self.player.id, bet_id=bet.id, now=self.now)
+        self.assertEqual([f.id for f in free_bets.available(self.player.id)], [self.fb.id])
+        self.assertEqual(wallet_services.get_balance(self.player.id), D('5.00'))
 
-    def test_a_bonus_bet_stakes_ten_cents_and_pays_profit_only_into_the_pot(self):
-        from apps.wallet import bonus
-        b = self.bet(stake='5')                                   # the stake asked for is ignored
-        self.assertEqual((b.stake, b.wallet, b.is_free), (D('0.10'), 'bonus', False))
-        self.assertEqual(self.w(), (D('5.00'), D('0.90'), D('0.00')))
-        self.rnd.refresh_from_db()
-        self.assertEqual((self.rnd.total_stake, self.rnd.bet_count), (D('0'), 0))   # not real money
-        services._pay(b, D('2.50'), JetSettings.load(), self.now)
-        b.refresh_from_db()
-        self.assertEqual(b.payout, D('0.15'))                     # 0.25 back, minus the 0.10 stake
-        self.assertEqual(self.w(), (D('5.00'), D('0.90'), D('0.00')))   # nothing lands in a wallet yet
-        self.assertEqual(bonus.aviator_status(self.player.id)['profit'], '0.15')
-        self.rnd.refresh_from_db()
-        self.assertEqual(self.rnd.total_payout, D('0'))
-
-    def test_cancel_returns_the_bonus_stake(self):
-        b = self.bet()
-        services.cancel_bet(player_id=self.player.id, bet_id=b.id, now=self.now)
-        self.assertEqual(self.w()[1], D('1.00'))
-
-    def test_claims_to_deposit_any_amount_and_winnings_within_the_limit(self):
-        from apps.wallet import bonus
-        from apps.wallet.models import BonusRollover, LedgerEntry
-        BonusRollover.objects.filter(player_id=self.player.id).update(aviator_profit=D('8.00'))
-        # Bonus given $1 at 5× → at most $5 may ever reach Winnings from bonus play.
-        self.assertEqual(bonus.aviator_status(self.player.id)['max_to_winnings'], '5.00')
-        with self.assertRaisesMessage(wallet_services.WalletRuleError, 'up to $5.00'):
-            bonus.claim_aviator_profit(self.player.id, amount='6', to='winnings')
-        bonus.claim_aviator_profit(self.player.id, amount='5', to='winnings')
-        with self.assertRaisesMessage(wallet_services.WalletRuleError, 'limit for Winnings'):
-            bonus.claim_aviator_profit(self.player.id, amount='1', to='winnings')
-        out = bonus.claim_aviator_profit(self.player.id, to='deposit')          # the rest, to Deposit
-        self.assertEqual((out['claimed'], out['profit']), ('3.00', '0.00'))
-        self.assertEqual(self.w(), (D('8.00'), D('1.00'), D('5.00')))
-        self.assertEqual(LedgerEntry.objects.filter(kind='bonus_profit').count(), 2)
-        with self.assertRaisesMessage(wallet_services.WalletRuleError, 'no Aviator bonus profit'):
-            bonus.claim_aviator_profit(self.player.id, to='deposit')
-        with self.assertRaises(wallet_services.WalletRuleError):
-            bonus.claim_aviator_profit(self.player.id, to='bonus')
-
-    def test_claims_count_as_bonus_cost_in_revenue(self):
-        from apps.revenue import services as revenue
-        from apps.wallet import bonus
-        from apps.wallet.models import BonusRollover
-        BonusRollover.objects.filter(player_id=self.player.id).update(aviator_profit=D('2.00'))
-        bonus.claim_aviator_profit(self.player.id, to='deposit')
-        figures = revenue.real_money(self.now - timedelta(hours=1), timezone.now() + timedelta(minutes=1))
-        self.assertEqual(figures['bonus_conversions'], D('2.00'))
-
-    def test_claim_api(self):
-        from apps.wallet.models import BonusRollover
-        BonusRollover.objects.filter(player_id=self.player.id).update(aviator_profit=D('0.40'))
-        api = APIClient()
-        api.force_authenticate(self.player.user)
-        res = api.post('/api/wallet/bonus-profit/claim/', {'to': 'winnings'}, format='json')
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.json()['claimed'], '0.40')
-        self.assertEqual(api.post('/api/wallet/bonus-profit/claim/', {'to': 'deposit'}, format='json').status_code, 400)
-        state = api.get('/api/jet/state/').json()
-        self.assertEqual(state['settings']['bonus_stake'], '0.10')
-        self.assertEqual(state['bonus_aviator']['profit'], '0.00')
+    def test_a_used_free_bet_cannot_be_played_again(self):
+        services.place_bet(player=self.player, stake='1', slot=1, now=self.now, promo_free_bet_id=self.fb.id)
+        with self.assertRaises(services.JetError):
+            services.place_bet(player=self.player, stake='1', slot=2, now=self.now, promo_free_bet_id=self.fb.id)

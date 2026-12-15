@@ -14,6 +14,11 @@ class Bucket(models.TextChoices):
     WINNINGS = 'winnings', 'Winnings'
 
 
+# One wallet: since December 2026 every player has a single balance. All money
+# is kept in the DEPOSIT bucket (the Bonus and Winnings buckets stay at zero and
+# only hold history); wallet.services.post_entry routes every movement here.
+ONE_WALLET = Bucket.DEPOSIT
+
 BALANCE_FIELD = {
     Bucket.DEPOSIT: 'deposit_balance',
     Bucket.BONUS: 'bonus_balance',

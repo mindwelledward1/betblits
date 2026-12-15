@@ -34,6 +34,10 @@ class BetSlip(models.Model):
     payout = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     # Placed while the match was being played (in-play / live betting). Shown on the ticket.
     in_play = models.BooleanField(default=False)
+    # Paid with a free bet (promotions.FreeBet): no stake debited, a win pays the
+    # (capped) profit only, a fully void multiple gives the free bet back.
+    free_bet = models.ForeignKey('promotions.FreeBet', null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name='+')
     # Multi-bet bonus rate promised at placement (0 = none) and the amount paid
     # on top of `payout` when the slip wins.
     bonus_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)

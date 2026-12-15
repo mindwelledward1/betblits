@@ -390,11 +390,44 @@ def _schedule_confirmation(kind: str, obj_id: int) -> None:
     transaction.on_commit(lambda: threading.Thread(target=send, daemon=True).start())
 
 
+def _free_bet_stake(player_id: int, free_bet_id) -> Decimal:
+    """A free bet's value (the ticket's stake), checked usable; taken later."""
+    from apps.promotions.models import FreeBet
+    fb = (FreeBet.objects.filter(pk=free_bet_id, player_id=player_id, status=FreeBet.Status.AVAILABLE,
+                                 expires_at__gt=timezone.now()).first()
+          if str(free_bet_id).isdigit() else None)
+    if fb is None:
+        raise ValueError('That free bet has been used or has expired.')
+    return fb.amount
+
+
+def _take_free_bet(player_id: int, free_bet_id, odds):
+    from apps.promotions import free_bets
+    try:
+        return free_bets.take(player_id=player_id, free_bet_id=free_bet_id, on='sports', odds=odds)
+    except free_bets.FreeBetError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _pay_free_bet_win(obj, payout: Decimal, key: str, reference: str) -> Decimal:
+    """A winning free-bet ticket: the profit only, capped at its max win, into the wallet."""
+    from apps.promotions import free_bets
+    if not obj.player_id:
+        return Decimal('0')
+    return free_bets.pay_win(obj.free_bet, player_id=obj.player_id, stake=obj.stake, payout=payout,
+                             idempotency_key=f'{key}:freebet', reference=reference)
+
+
+def _give_free_bet_back(obj) -> None:
+    from apps.promotions import free_bets
+    free_bets.give_back(obj.free_bet)
+
+
 @transaction.atomic
 def place_bet(
     *, event: str, stake: Decimal, odds: Decimal, player_id: Optional[int] = None,
     event_id: Optional[int] = None, selection: str = Selection.HOME,
-    outcome_id: Optional[int] = None, wallet: Optional[str] = None,
+    outcome_id: Optional[int] = None, wallet: Optional[str] = None, free_bet_id=None,
 ) -> Bet:
     """Place a bet. For an identified player the stake is debited from the wallet
     atomically; raising InsufficientFunds rolls the whole placement back.
@@ -405,15 +438,22 @@ def place_bet(
     and OddsChanged is raised if the player's price is stale.
 
     `wallet` is the balance the player chose to pay from (required for a
-    player); the ticket's odds must meet that wallet's minimum (WalletRules)."""
+    player); the ticket's odds must meet that wallet's minimum (WalletRules).
+
+    `free_bet_id` plays one of the player's free bets instead: its value is
+    the stake, nothing is debited, and the free bet's minimum odds apply."""
+    free = free_bet_id not in (None, '') and player_id is not None
+    if free:
+        stake = _free_bet_stake(player_id, free_bet_id)
     errors = helpers.validate_bet_request_structure({'event': event, 'stake': stake, 'odds': odds})
     if errors:
         raise ValueError('; '.join(errors))
     if player_id is not None:
         wallet = wallet_services.betting_bucket(wallet)
     _require_market(player_id, event_id, outcome_id)
-    wallet_services.check_ticket_limits(stake=stake, selections=1, bucket=wallet)
-    if player_id is not None:
+    # A free bet's value isn't checked against the stake limits (only the selections).
+    wallet_services.check_ticket_limits(stake=stake, selections=1, bucket='bonus' if free else wallet)
+    if player_id is not None and not free:
         wallet_services.check_min_odds(wallet, odds)
         if wallet == 'bonus':
             from apps.wallet import bonus
@@ -438,6 +478,19 @@ def place_bet(
             event_ref_id=event_id, selection=selection, outcome_ref=outcome, wallet=wallet or 'deposit', in_play=in_play,
         )
         if in_play:
+            _schedule_confirmation('bet', bet.id)
+        return bet
+
+    if free:
+        fb = _take_free_bet(player_id, free_bet_id, odds)
+        bet = Bet.objects.create(
+            player_id=player_id, event=event, stake=fb.amount, odds=odds, status=placed_status,
+            event_ref_id=event_id, selection=selection, outcome_ref=outcome, wallet=wallet, in_play=in_play,
+            free_bet=fb,
+        )
+        if in_play:
+            from . import live_guard
+            live_guard.check_stake_burst(event_id, selection=selection, outcome_id=outcome.id if outcome else None)
             _schedule_confirmation('bet', bet.id)
         return bet
 
@@ -511,7 +564,14 @@ def settle_bet(bet_id: int, outcome: str) -> Bet:
     if bet.status not in (Bet.Status.OPEN, Bet.Status.PENDING):
         return bet  # already settled — idempotent
 
-    if outcome == 'won':
+    if outcome == 'won' and bet.free_bet_id:
+        bet.payout = _pay_free_bet_win(bet, utils.calculate_payout(bet.stake, bet.odds),
+                                       helpers.payout_idempotency_key(bet.id), f'bet:{bet.id}')
+        bet.status = Bet.Status.WON
+    elif outcome == 'void' and bet.free_bet_id:
+        _give_free_bet_back(bet)
+        bet.status = Bet.Status.VOID
+    elif outcome == 'won':
         payout = utils.calculate_payout(bet.stake, bet.odds)
         if bet.player_id:
             wallet_services.pay_out(
@@ -549,7 +609,8 @@ def settle_bet(bet_id: int, outcome: str) -> Bet:
                 player_id=bet.player_id,
                 kind='account_alert',
                 title='Bet voided',
-                body=f'Your bet #{bet.id} has been voided and your stake refunded.',
+                body=(f'Your bet #{bet.id} has been voided and your free bet is back.' if bet.free_bet_id
+                      else f'Your bet #{bet.id} has been voided and your stake refunded.'),
             )
         else:
             notif_services.notify(
@@ -716,6 +777,7 @@ def check_accumulator(legs: list[dict]) -> dict:
 @transaction.atomic
 def place_accumulator(
     *, stake: Decimal, legs: list[dict], player_id: Optional[int] = None, wallet: Optional[str] = None,
+    free_bet_id=None,
 ) -> BetSlip:
     """Place a multi-leg accumulator. `legs` is a list of dicts with keys
     `event` (label), `odds`, optional `event_id` and `selection`. Combined odds
@@ -728,9 +790,14 @@ def place_accumulator(
     to pay from; the combined odds must meet its minimum."""
     if not legs or len(legs) < 2:
         raise ValueError('an accumulator needs at least 2 selections')
+    # A free bet: its value is the stake, nothing is debited, its minimum odds apply.
+    free = free_bet_id not in (None, '') and player_id is not None
+    if free:
+        stake = _free_bet_stake(player_id, free_bet_id)
     if player_id is not None:
         wallet = wallet_services.betting_bucket(wallet)
-    wallet_services.check_ticket_limits(stake=stake, selections=1, bucket=wallet)   # selections: counted by match below
+    limits_bucket = 'bonus' if free else wallet   # a free bet's value isn't checked against the stake limits
+    wallet_services.check_ticket_limits(stake=stake, selections=1, bucket=limits_bucket)   # selections: counted by match below
 
     combined = Decimal('1')
     normalised: list[dict] = []
@@ -765,14 +832,15 @@ def place_accumulator(
     if review['problem']:
         raise ValueError(review['problem']['message'])
     # The selections limit counts matches: several picks from one match are one entry.
-    wallet_services.check_ticket_limits(stake=stake, selections=len(review['groups']), bucket=wallet)
+    wallet_services.check_ticket_limits(stake=stake, selections=len(review['groups']), bucket=limits_bucket)
     for key, idxs in review['groups'].items():
         for i in idxs:
             normalised[i]['match_odds'] = review['match_odds'][key]
     for o in review['per_match']:
         combined *= o
     combined_odds = utils.quantize(combined)
-    if player_id is not None:
+    fb = _take_free_bet(player_id, free_bet_id, combined_odds) if free else None
+    if player_id is not None and not free:
         wallet_services.check_min_odds(wallet, combined_odds)
         if wallet == 'bonus':
             from apps.wallet import bonus
@@ -780,12 +848,13 @@ def place_accumulator(
             bonus.check_ticket(player_id, stake=stake, leg_odds=review['per_match'], is_multiple=True)
 
     placed_status = BetSlip.Status.ACCEPTING if in_play else BetSlip.Status.OPEN
-    status_ = placed_status if player_id is None else BetSlip.Status.PENDING
+    status_ = placed_status if (player_id is None or free) else BetSlip.Status.PENDING
     slip = BetSlip.objects.create(
         player_id=player_id, stake=utils.quantize(stake),
         combined_odds=combined_odds, status=status_, wallet=wallet or 'deposit',
-        bonus_percent=multibet_bonus_percent(review['per_match']),
-        same_match_percent=review['percent'], in_play=in_play,
+        # No multi-bet bonus on a free bet (a promotion on a promotion).
+        bonus_percent=Decimal('0') if free else multibet_bonus_percent(review['per_match']),
+        same_match_percent=review['percent'], in_play=in_play, free_bet=fb,
     )
     BetLeg.objects.bulk_create([
         BetLeg(slip=slip, event=n['event'], odds=n['odds'], selection=n['selection'],
@@ -793,7 +862,7 @@ def place_accumulator(
         for n in normalised
     ])
 
-    if player_id is not None:
+    if player_id is not None and not free:
         wallet_services.debit(
             player_id=player_id, amount=slip.stake, kind='bet_stake', bucket=wallet,
             idempotency_key=helpers.slip_stake_idempotency_key(slip.id), reference=f'slip:{slip.id}',
@@ -851,6 +920,18 @@ def _settle_slip_if_ready(slip_id: int) -> BetSlip:
 
     if lost_leg:
         slip.status = BetSlip.Status.LOST
+    elif slip.free_bet_id and not any(leg.result == BetLeg.Result.WON for leg in legs):
+        # Every match void: nothing won or lost, so the free bet comes back.
+        _give_free_bet_back(slip)
+        slip.status = BetSlip.Status.VOID
+    elif slip.free_bet_id:
+        effective = Decimal('1')
+        for odds in _won_odds_per_match(slip, legs):
+            effective *= odds
+        slip.payout = _pay_free_bet_win(slip, utils.calculate_payout(slip.stake, effective),
+                                        helpers.slip_payout_idempotency_key(slip.id), f'slip:{slip.id}')
+        slip.bonus = Decimal('0')
+        slip.status = BetSlip.Status.WON
     else:
         won_odds = _won_odds_per_match(slip, legs)
         effective = Decimal('1')
@@ -965,7 +1046,9 @@ def _live_recheck(
 def _reject_accepting(obj, reason: str, *, now) -> None:
     """Refund the held stake and mark an in-play bet/slip REJECTED."""
     is_slip = isinstance(obj, BetSlip)
-    if obj.player_id:
+    if obj.free_bet_id:
+        _give_free_bet_back(obj)
+    elif obj.player_id:
         key = helpers.slip_payout_idempotency_key(obj.id) if is_slip else helpers.payout_idempotency_key(obj.id)
         wallet_services.credit(
             player_id=obj.player_id, amount=obj.stake, kind='bet_payout', bucket=obj.wallet,
@@ -979,7 +1062,7 @@ def _reject_accepting(obj, reason: str, *, now) -> None:
         notif_services.notify(
             player_id=obj.player_id, kind='account_alert', title='In-play bet not accepted',
             body=f'Your {"multiple" if is_slip else "bet"} #{obj.id} was not accepted because {reason}. '
-                 'Your stake has been refunded.',
+                 + ('Your free bet is back.' if obj.free_bet_id else 'Your stake has been refunded.'),
         )
 
 

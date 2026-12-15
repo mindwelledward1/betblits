@@ -18,8 +18,9 @@ from apps.wallet import services as wallet
 class DepositBonusTests(TestCase):
     def setUp(self):
         self.player = accounts.create_player(username='punter')
-        self.small = DepositBonus.objects.create(name='Starter', min_deposit=D('10'), max_deposit=D('49.99'), percent=D('10'))
-        self.big = DepositBonus.objects.create(name='Big', min_deposit=D('50'), percent=D('25'), max_bonus=D('40'),
+        self.small = DepositBonus.objects.create(name='Starter', min_deposit=D('10'), max_deposit=D('49.99'), percent=D('10'),
+                                                 reward='cash')
+        self.big = DepositBonus.objects.create(name='Big', min_deposit=D('50'), percent=D('25'), max_bonus=D('40'), reward='cash',
                                                wagering_multiplier=D('3'))
         self.n = 0
 
@@ -95,8 +96,11 @@ class DepositBonusTests(TestCase):
         staff.force_authenticate(User.objects.create_user('ops', 'ops@example.com', 'x', is_staff=True))
         r = staff.post('/api/admin/deposit-bonuses/', {'name': 'Weekend', 'min_deposit': '20', 'max_deposit': '10', 'percent': '50'}, format='json')
         self.assertEqual(r.status_code, 400)
+        r = staff.post('/api/admin/deposit-bonuses/', {'name': 'Weekend', 'min_deposit': '200', 'percent': '50'}, format='json')
+        self.assertEqual(r.status_code, 400)                              # free bets by default: their details are needed
+        self.assertIn('freebet_count', r.json())
         r = staff.post('/api/admin/deposit-bonuses/', {'name': 'Weekend', 'min_deposit': '200', 'percent': '50',
-                                                       'limit': 'daily'}, format='json')
+                                                       'limit': 'daily', 'reward': 'cash'}, format='json')
         self.assertEqual(r.status_code, 201)
         self.deposit('100')
         rows = {row['name']: row for row in staff.get('/api/admin/deposit-bonuses/').json()}

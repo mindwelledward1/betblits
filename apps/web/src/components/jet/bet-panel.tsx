@@ -25,7 +25,7 @@ export function BetPanel({ slot, settings, round, bet, multiplier, loggedIn, fre
   freeBet?: FreeBet;
   /** The player's Bonus wallet: each bonus bet stakes settings.bonus_stake from it. */
   bonusBalance?: number;
-  onPlace: (stake: string, auto: string | null, freeBetId?: number, bonus?: boolean) => Promise<{ error?: string }>;
+  onPlace: (stake: string, auto: string | null, freeBetId?: number, bonus?: boolean, promo?: boolean) => Promise<{ error?: string }>;
   onCancel: (id: number) => Promise<{ error?: string }>;
   onCashOut: (id: number) => Promise<{ error?: string }>;
 }) {
@@ -58,7 +58,7 @@ export function BetPanel({ slot, settings, round, bet, multiplier, loggedIn, fre
   async function place() {
     if (!round) return;
     setBusy(true); setNote(null);
-    const res = await onPlace(stakeNum.toFixed(2), autoCash ? Number(autoAt).toFixed(2) : null, free?.id, bonus);
+    const res = await onPlace(stakeNum.toFixed(2), autoCash ? Number(autoAt).toFixed(2) : null, free?.id, bonus, free?.promo);
     setBusy(false);
     placedFor.current = round.id;
     // A free bet is used once; auto bet carries on with money.
@@ -137,7 +137,9 @@ export function BetPanel({ slot, settings, round, bet, multiplier, loggedIn, fre
           <BsGiftFill className="shrink-0 text-[#f5b400]" />
           <span className="flex-1">
             {useFree ? `Using your ${money(Number(freeBet.amount))} free bet` : `You have a ${money(Number(freeBet.amount))} free bet`}
-            <span className="block text-[10.5px] font-semibold text-white/50">Win = stake × multiplier minus the free stake</span>
+            <span className="block text-[10.5px] font-semibold text-white/50">
+              Win = stake × multiplier minus the free stake{Number(freeBet.max_win ?? 0) > 0 ? `, up to ${money(Number(freeBet.max_win))}` : ''}, into your wallet
+            </span>
           </span>
           <span className="rounded-full bg-[#f5b400] px-2.5 py-1 text-[10.5px] font-extrabold text-black">{useFree ? 'Use cash' : 'Use it'}</span>
         </button>

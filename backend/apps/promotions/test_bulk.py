@@ -15,12 +15,10 @@ from apps.wallet import services as wallet
 
 
 def bonus(pid):
-    return wallet.get_balances(pid)['bonus']
-
-
-def money(pid):
-    b = wallet.get_balances(pid)
-    return b['deposit'], b['winnings']
+    """Promotion money paid into the player's one wallet."""
+    from django.db.models import Sum
+    from apps.wallet.models import LedgerEntry
+    return LedgerEntry.objects.filter(wallet__player_id=pid, kind='bonus').aggregate(t=Sum('amount'))['t'] or D('0.00')
 
 
 class BulkGrantTests(TestCase):
@@ -62,7 +60,7 @@ class BulkGrantTests(TestCase):
             self.assertEqual(bonus(pl.id), D('0.00'))
         claim = PromotionClaim.objects.get(player_id=self.b.id, promotion__code=f'bulk-{g.pk}')
         self.assertEqual(claim.wagering_required, D('15.00'))            # 3x the bonus
-        self.assertEqual(money(self.a.id), (D('10.00'), D('7.00')))       # real money untouched
+        self.assertEqual(wallet.get_balance(self.a.id), D('22.00'))      # 10 + 7 of their own + 5 bonus
 
     def test_running_it_again_pays_nobody_twice(self):
         self.give()
@@ -88,30 +86,16 @@ class BulkGrantTests(TestCase):
             self.assertEqual(res.status_code, 400, body)
             self.assertIn(why, res.json()['detail'])
 
-    def test_take_back_only_from_bonus_and_never_below_zero(self):
-        self.give(amount='5')
-        wallet.debit(player_id=self.b.id, amount=D('3'), kind='bet_stake', bucket='bonus', idempotency_key='b:bet')
-        p = self.boss.post('/api/admin/bulk-grants/', {'kind': 'debit', 'audience': 'all', 'amount': '4', 'preview': True},
-                           format='json').json()
-        self.assertEqual(p['total'], '10.00')                             # a: 4, b: only 2 left, c: 4
-        self.go(kind='debit', audience='all', amount='4', name='Correction', confirm_total='10.00')
-        self.assertEqual((bonus(self.a.id), bonus(self.b.id), bonus(self.c.id)), (D('1.00'), D('0.00'), D('1.00')))
-        self.assertEqual(money(self.a.id), (D('10.00'), D('7.00')))
-
-    def test_undo_takes_back_what_is_left(self):
+    def test_taking_back_and_undo_are_refused_with_one_wallet(self):
         self.give(amount='5')
         g = BulkGrant.objects.get()
-        wallet.debit(player_id=self.c.id, amount=D('5'), kind='bet_stake', bucket='bonus', idempotency_key='c:bet')
-        with patch('apps.promotions.tasks.run_bulk_grant.delay', side_effect=lambda gid: bulk.run(gid)), \
-                self.captureOnCommitCallbacks(execute=True):
-            res = self.boss.post(f'/api/admin/bulk-grants/{g.pk}/', {'action': 'undo'}, format='json')
-        self.assertEqual(res.status_code, 201, res.content)
-        u = BulkGrant.objects.get(undo_of=g)
-        self.assertEqual((u.status, u.affected, u.total), ('done', 2, D('10.00')))
-        self.assertEqual((bonus(self.a.id), bonus(self.c.id)), (D('0.00'), D('0.00')))
-        self.assertFalse(PromotionClaim.objects.filter(promotion__code=f'bulk-{g.pk}', status='active').exists())
-        again = self.boss.post(f'/api/admin/bulk-grants/{g.pk}/', {'action': 'undo'}, format='json')
-        self.assertIn('already been undone', again.json()['detail'])
+        res = self.go(kind='debit', audience='all', amount='4', name='Correction', confirm_total='12.00')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('one wallet', res.json()['detail'])
+        res = self.boss.post(f'/api/admin/bulk-grants/{g.pk}/', {'action': 'undo'}, format='json')
+        self.assertIn('one wallet', res.json()['detail'])
+        self.assertEqual(bonus(self.a.id), D('5.00'))                    # nothing was taken
+        self.assertEqual(wallet.get_balance(self.a.id), D('22.00'))
 
     def test_one_at_a_time_and_resume_when_stalled(self):
         with patch('apps.promotions.tasks.run_bulk_grant.delay'), self.captureOnCommitCallbacks(execute=True):

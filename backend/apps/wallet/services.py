@@ -7,6 +7,8 @@ UNIQUE column), which is what makes both live retries and recovery idempotent.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal
 from typing import Optional
 
@@ -14,8 +16,7 @@ from django.db import transaction
 
 from . import helpers, utils
 from .dtos import BalanceDTO, LedgerEntryDTO
-from .models import BALANCE_FIELD, Bucket, LedgerEntry, Wallet, WalletRules
-from .models.ledger import FIXED_BUCKET, WITHDRAWAL_BUCKETS, WITHDRAWAL_KINDS
+from .models import BALANCE_FIELD, ONE_WALLET, Bucket, LedgerEntry, Wallet, WalletRules
 from .reporting import (  # noqa: F401  (read-only analytics, re-exported)
     deposit_count, earliest_entry, empty_kpis, first_deposit_amounts, first_deposits, ledger_kpis, ledger_series, player_breakdown, recent_activity,
 )
@@ -32,20 +33,18 @@ class WalletRuleError(ValueError):
 BETTING_BUCKETS = (Bucket.DEPOSIT, Bucket.BONUS, Bucket.WINNINGS)
 
 
-def betting_bucket(value) -> str:
-    """The wallet a player chose to pay a stake from. Required — money is never
-    taken from a balance the player didn't pick."""
-    if value not in BETTING_BUCKETS:
-        raise WalletRuleError('Choose which wallet to bet from: Deposit, Bonus or Winnings.')
-    return value
+def betting_bucket(value=None) -> str:
+    """The wallet a stake is paid from: always the one wallet (whatever an old
+    app still sends)."""
+    return ONE_WALLET
 
 
 def check_min_odds(bucket: str, odds) -> None:
-    """Refuse a ticket whose combined odds are below the wallet's minimum."""
-    minimum = WalletRules.load().min_odds(bucket)
+    """Refuse a ticket whose combined odds are below the minimum (the one
+    wallet's: WalletRules.deposit_min_odds)."""
+    minimum = WalletRules.load().min_odds(ONE_WALLET)
     if Decimal(str(odds)) < minimum:
-        raise WalletRuleError(
-            f'Bets from your {Bucket(bucket).label} wallet need combined odds of at least {minimum:.2f}.')
+        raise WalletRuleError(f'Bets need combined odds of at least {minimum:.2f}.')
 
 
 def check_ticket_limits(*, stake, selections: int, bucket: Optional[str] = None) -> None:
@@ -109,6 +108,21 @@ def get_balances(player_id: int) -> dict[str, Decimal]:
 
 # -- the single write primitive ---------------------------------------------
 
+_LEGACY_BUCKETS: ContextVar[bool] = ContextVar('legacy_buckets', default=False)
+
+
+@contextmanager
+def legacy_buckets():
+    """For tests only: write entries into the old Bonus/Winnings buckets, the
+    way the ledger looked before the one-wallet merge, to check that code
+    reading old history still handles it."""
+    token = _LEGACY_BUCKETS.set(True)
+    try:
+        yield
+    finally:
+        _LEGACY_BUCKETS.reset(token)
+
+
 @transaction.atomic
 def post_entry(
     *, player_id: int, amount: Decimal, kind: str,
@@ -118,9 +132,8 @@ def post_entry(
     """Append one signed movement on one bucket and update the cached balances —
     idempotently.
 
-    `bucket` is required except for kinds whose bucket is fixed (deposits,
-    bonuses, withdrawals, affiliate commission — see FIXED_BUCKET), and must
-    match it for those; the database enforces the same rule.
+    Every player has one wallet: whatever `bucket` a caller names, the entry
+    goes to it (ONE_WALLET). The Bonus and Winnings buckets only hold history.
 
     If `idempotency_key` already exists, the existing entry is returned and the
     balance is NOT touched (no double-spend / no duplicate ledger row).
@@ -136,15 +149,15 @@ def post_entry(
     on the same key), so a retry storm doesn't serialize on row locks it
     doesn't need.
     """
-    fixed = FIXED_BUCKET.get(kind)
-    if bucket is None:
-        bucket = fixed
-    if bucket not in Bucket.values:
-        raise ValueError(f'ledger entry {kind!r} needs a wallet bucket')
-    if fixed is not None and bucket != fixed:
-        raise ValueError(f'{kind} entries belong to the {fixed} wallet, not {bucket}')
-    if kind in WITHDRAWAL_KINDS and bucket not in WITHDRAWAL_BUCKETS:
-        raise ValueError(f'{kind} entries can only touch the Winnings or Deposit wallet, not {bucket}')
+    if _LEGACY_BUCKETS.get():
+        bucket = bucket or {'bonus': Bucket.BONUS, 'affiliate': Bucket.WINNINGS, 'bonus_conversion': Bucket.WINNINGS,
+                            'bonus_forfeit': Bucket.BONUS}.get(kind, Bucket.DEPOSIT)
+    else:
+        if kind in ('bonus_forfeit', 'bonus_conversion'):
+            # There is no Bonus wallet any more: nothing to forfeit or convert.
+            raise ValueError(f'{kind}: there is no Bonus wallet any more')
+        # One wallet: every movement lands in it, whichever bucket old code names.
+        bucket = ONE_WALLET
     existing = LedgerEntry.objects.filter(idempotency_key=idempotency_key).first()
     if existing is not None:
         return existing
@@ -156,8 +169,7 @@ def post_entry(
     field = BALANCE_FIELD[bucket]
     projected = utils.quantize(Decimal(getattr(wallet, field)) + quantized_amount)
     if require_non_negative and projected < 0:
-        raise InsufficientFunds(
-            f'Not enough in your {Bucket(bucket).label} wallet — it has {getattr(wallet, field):.2f}.')
+        raise InsufficientFunds(f'Not enough in your wallet — it has {getattr(wallet, field):.2f}.')
     entry = LedgerEntry.objects.create(
         wallet=wallet, idempotency_key=idempotency_key,
         amount=quantized_amount, kind=kind, bucket=bucket, reference=reference,
@@ -264,25 +276,17 @@ def pay_out(
     *, player_id: int, source: str, stake: Decimal, payout: Decimal, kind: str,
     idempotency_key: str, reference: str = '',
 ) -> None:
-    """Pay a winning (or cashed-out) ticket: the stake goes back to the wallet
-    it was paid from and only the profit lands in Winnings. So deposit money can
-    never become withdrawable just by being staked — it has to win. Bonus
-    tickets pay everything back into the Bonus wallet (wallet.bonus: it reaches
-    Winnings only through the rollover). The stake part keeps
-    `idempotency_key`; the profit uses `<key>:profit`."""
+    """Pay a winning (or cashed-out) ticket into the one wallet: the stake part
+    keeps `idempotency_key`, the profit uses `<key>:profit` (as before, so
+    payouts stay idempotent across the change to one wallet)."""
     payout = utils.quantize(payout)
-    if source == Bucket.BONUS:
-        if payout > 0:
-            credit(player_id=player_id, amount=payout, kind=kind, bucket=Bucket.BONUS,
-                   idempotency_key=idempotency_key, reference=reference)
-        return
     back = min(payout, utils.quantize(stake))
     profit = payout - back
     if back > 0:
         credit(player_id=player_id, amount=back, kind=kind, bucket=source,
                idempotency_key=idempotency_key, reference=reference)
     if profit > 0:
-        credit(player_id=player_id, amount=profit, kind=kind, bucket=Bucket.WINNINGS,
+        credit(player_id=player_id, amount=profit, kind=kind, bucket=ONE_WALLET,
                idempotency_key=f'{idempotency_key}:profit', reference=reference)
 
 

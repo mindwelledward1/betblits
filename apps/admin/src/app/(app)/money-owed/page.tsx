@@ -47,7 +47,7 @@ function Players() {
   const { data, loading } = useApi<List<PlayerRow>>(`/admin/liabilities/players/?page=${page}&page_size=50${search ? `&q=${encodeURIComponent(search)}` : ''}`);
   return (
     <Panel title="Players owed" padded={false}
-      description="Winnings and Deposit balances, and withdrawals requested but not yet sent (after fees). Bonus money and unclaimed Aviator bonus profit are shown but not counted."
+      description="Each player’s wallet and withdrawals requested but not yet sent. (Winnings and Bonus columns only hold history from before the one wallet.)"
       actions={<div className="w-56"><TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username" className="h-9 text-sm" /></div>}>
       {data && <Head count={data.count} total={data.total} search={search} />}
       {loading && !data ? <p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>

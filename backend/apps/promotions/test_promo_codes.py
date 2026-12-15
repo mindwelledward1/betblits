@@ -35,8 +35,12 @@ class _PromoBase(TestCase):
     def deposit(self, amount, code=''):
         return self.api.post('/api/wallet/deposit/', {'amount': amount, 'promo_code': code}, format='json')
 
-    def bonus(self):
-        return wallet_services.get_balances(self.player.id)['bonus']
+    def bonus(self, player=None):
+        """Promotion money paid into the one wallet."""
+        from django.db.models import Sum
+        from apps.wallet.models import LedgerEntry
+        pid = (player or self.player).id
+        return LedgerEntry.objects.filter(wallet__player_id=pid, kind='bonus').aggregate(t=Sum('amount'))['t'] or D('0.00')
 
 
 class PromoCodeTests(_PromoBase):
@@ -60,7 +64,7 @@ class PromoCodeTests(_PromoBase):
         self.assertEqual((row['uses'], row['total_given']), (1, '15.00'))
 
     def test_a_code_replaces_the_automatic_deposit_bonus(self):
-        DepositBonus.objects.create(name='Auto 100%', min_deposit=D('1'), percent=D('100'))
+        DepositBonus.objects.create(name='Auto 100%', min_deposit=D('1'), percent=D('100'), reward='cash')
         self.create(code='FIXED5', kind='fixed', value='5')
         self.deposit('30', 'FIXED5')
         self.assertEqual(self.bonus(), D('5.00'))                               # not 5 + 30
@@ -106,7 +110,7 @@ class PromoCodeTests(_PromoBase):
                                                     amount=D('10'), promo_code='ONCE')
             wallet_services.deposit(player_id=p.id, amount=D('10'), idempotency_key=f'd{ref}',
                                     reference=f'psp:paynow:{txn.reference}')
-        self.assertEqual(wallet_services.get_balances(twin.id)['bonus'], D('5.00'))
+        self.assertEqual(self.bonus(twin), D('5.00'))
         self.assertEqual(self.bonus(), D('0.00'))
         self.assertTrue(RiskSignal.objects.filter(player_id=self.player.id).exists())
 

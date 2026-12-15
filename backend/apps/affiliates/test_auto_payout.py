@@ -36,7 +36,7 @@ class AutoPayoutBase(TestCase):
         per_ticket_mode()
 
     def winnings(self):
-        return wallet_services.get_balances(self.partner.id)['winnings']
+        return wallet_services.get_balance(self.partner.id)
 
     def available(self):
         return services.balance(Affiliate.objects.get(pk=self.affiliate.pk))['available']
@@ -131,7 +131,7 @@ class AutoPayoutTests(AutoPayoutBase):
     def test_the_wallet_money_can_be_withdrawn_like_winnings(self):
         self.lose_ticket('100')
         services.credit_losing_tickets()
-        self.assertEqual(wallet_services.get_balance_dto(self.partner.id).winnings, D('30.00'))
+        self.assertEqual(wallet_services.get_balance(self.partner.id), D('30.00'))
 
     def test_admin_switches_both_settings(self):
         staff = APIClient()

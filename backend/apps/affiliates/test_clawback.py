@@ -29,6 +29,11 @@ class _Agent(TestCase):
     def customer(self, name, deposit='1', real_bet='1', bonus_bet='2', topup=None):
         p = accounts.create_player(username=name)
         services.attach_referral(player_id=p.id, code='AGENT')
+        with wallet.legacy_buckets():                     # history from before the one-wallet merge
+            self._play(p, deposit, real_bet, bonus_bet, topup)
+        return p
+
+    def _play(self, p, deposit, real_bet, bonus_bet, topup):
         wallet.deposit(player_id=p.id, amount=D(deposit), idempotency_key=f'd{next(_k)}')
         if topup:
             wallet.deposit(player_id=p.id, amount=D(topup), idempotency_key=f'd{next(_k)}')
@@ -37,7 +42,6 @@ class _Agent(TestCase):
             wallet.debit(player_id=p.id, amount=D(real_bet), kind='bet_stake', bucket='deposit', idempotency_key=f'b{next(_k)}')
         if D(bonus_bet):
             wallet.debit(player_id=p.id, amount=D(bonus_bet), kind='bet_stake', bucket='bonus', idempotency_key=f'b{next(_k)}')
-        return p
 
     def old_cpa(self, player, amount='5.20', status=Commission.Status.APPROVED, note='First deposit 1.00: 30% + 4.90 flat'):
         """What the old rules created (bonus stakes counted, 1x play-through)."""
@@ -50,7 +54,7 @@ class _Agent(TestCase):
         services.complete_wallet_payout(payout.id, notify=False)
 
     def winnings(self):
-        return wallet.get_balances(self.agent_player.id)['winnings']
+        return wallet.get_balance(self.agent_player.id)
 
     def balance(self):
         return services.balance(Affiliate.objects.get(pk=self.agent.pk))

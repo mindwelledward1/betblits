@@ -342,6 +342,11 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.chatbot.tasks.purge_bot_questions',
         'schedule': 24 * 60 * 60,
     },
+    'promotions-expire-free-bets': {
+        # Free bets past their date show as expired (they can't be used either way).
+        'task': 'apps.promotions.tasks.expire_free_bets',
+        'schedule': 60 * 60,
+    },
     'promotions-cashback': {
         # Cashback on losses: pays each finished period once (promotions.cashback).
         'task': 'apps.promotions.tasks.pay_cashback',

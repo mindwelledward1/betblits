@@ -7,6 +7,9 @@ import { useApi } from '@/lib/use-api';
 interface Tier {
   id: number; name: string; min_deposit: string; max_deposit: string | null; percent: string; max_bonus: string;
   wagering_multiplier: string; limit: 'every' | 'daily' | 'once'; ends_at: string | null; used?: boolean;
+  /** 'freebet': the deposit earns free bets (count × amount, win capped at freebet_max_win; 0 = no cap). */
+  reward?: 'cash' | 'freebet'; freebet_count?: number; freebet_amount?: string; freebet_max_win?: string;
+  freebet_min_odds?: string; freebet_days?: number;
 }
 interface Claim {
   id: number; promotion_name: string; promotion_code: string; bonus_amount: string;
@@ -32,7 +35,7 @@ export function DepositBonuses({ onDeposit, showReceived = true }: { onDeposit?:
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gold/15 text-gold"><FaGift size={15} /></span>
         <div>
           <h2 className="text-base font-bold">Deposit bonuses</h2>
-          <p className="text-xs text-muted-foreground">The more you deposit, the bigger the bonus. Added automatically with your deposit.</p>
+          <p className="text-xs text-muted-foreground">The more you deposit, the bigger the reward. Added automatically with your deposit.</p>
         </div>
       </div>
 
@@ -42,14 +45,22 @@ export function DepositBonuses({ onDeposit, showReceived = true }: { onDeposit?:
             <li key={t.id} className={`flex flex-col rounded-xl border p-3 ${t.used ? 'border-border opacity-60' : 'border-gold/30 bg-gold/5'}`}>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-sm font-bold">{t.name}</p>
-                <p className="text-xl font-extrabold leading-none text-gold">{Number(t.percent)}%</p>
+                <p className="text-xl font-extrabold leading-none text-gold">
+                  {t.reward === 'freebet' ? `${t.freebet_count} free bet${t.freebet_count === 1 ? '' : 's'}` : `${Number(t.percent)}%`}
+                </p>
               </div>
               <p className="mt-1 text-sm">
                 Deposit {t.max_deposit ? <>{money(t.min_deposit)} – {money(t.max_deposit)}</> : <>{money(t.min_deposit)} or more</>}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {Number(t.max_bonus) > 0 && <>Up to {money(t.max_bonus)} bonus · </>}
-                {Number(t.wagering_multiplier) > 0 ? `Bet ${Number(t.wagering_multiplier)}× the bonus to withdraw it` : 'Withdraw any time'}
+                {t.reward === 'freebet' ? <>
+                  {t.freebet_count} × {money(t.freebet_amount ?? 0)} free bets (sports or Aviator)
+                  {Number(t.freebet_max_win ?? 0) > 0 && <> · win up to {money(t.freebet_max_win ?? 0)} each</>}
+                  {' · '}odds {Number(t.freebet_min_odds ?? 1).toFixed(2)}+ · use within {t.freebet_days} days
+                </> : <>
+                  {Number(t.max_bonus) > 0 && <>Up to {money(t.max_bonus)} bonus · </>}
+                  Added to your wallet
+                </>}
                 {' · '}{LIMIT[t.limit]}
                 {t.ends_at && <> · ends {new Date(t.ends_at).toLocaleDateString()}</>}
               </p>

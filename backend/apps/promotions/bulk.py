@@ -1,13 +1,12 @@
 """Bulk bonus grants: one promotion for many players at once.
 
 Giving: each player in the audience gets the bonus through grant_bonus, so it
-lands in the Bonus wallet with a wagering requirement, the fraud engine can
+lands in the one wallet (it must be bet before it can be withdrawn), the fraud engine can
 refuse it (multi-accounts), the player is notified, and a player is never paid
 twice for one grant (the grant is its own hidden promotion; one claim per player).
 
-Taking back: from the Bonus wallet only, never below zero. Real money (Deposit,
-Winnings) is never touched here: taking deposited or won money is not a
-promotion. Undo takes back what a grant gave, as far as it is still unused.
+Taking back (and undo) is refused: with one wallet, bonus money can't be told
+apart from the player's own, and taking real money is not a promotion.
 
 Suspended and self-excluded players are always left out. A grant runs in the
 background (Celery) and can be resumed if it stalls: every step is idempotent.
@@ -65,6 +64,10 @@ def audience_ids(audience: str) -> list[int]:
 def _clean(kind: str, audience: str, amount, wagering) -> tuple[Decimal, Decimal]:
     if kind not in BulkGrant.Kind.values:
         raise BulkError('Choose to give a bonus or take bonus back.')
+    if kind == BulkGrant.Kind.DEBIT:
+        # One wallet: bonus money is mixed with the player's own, so it can't be taken back in bulk.
+        raise BulkError('BetBlits now has one wallet, so bonuses can’t be taken back in bulk. '
+                        'Adjust a single player’s wallet from their page if you need to.')
     if audience not in BulkGrant.Audience.values:
         raise BulkError('Choose who gets it.')
     try:

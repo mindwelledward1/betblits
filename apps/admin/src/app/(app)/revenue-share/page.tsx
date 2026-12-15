@@ -56,7 +56,7 @@ export default function RevenueSharePage() {
   return (
     <div className="space-y-6">
       <PageHeader icon={BsPieChart} eyebrow="Money" title="Revenue share"
-        description="Each day’s real-money GGR is shared when the day ends: cash stakes minus cash wins (sports and Aviator). Bonus money doesn’t count until a player unlocks it into Winnings — then it’s deducted that day. Each shareholder takes their own share of the partner pool; the part no one holds is saved in the Savings account, and the operating pool keeps the rest to pay affiliates and running costs. A losing day is carried forward and earned back before anything is shared." />
+        description="Each day’s real-money GGR is shared when the day ends: cash stakes minus cash wins (sports and Aviator). Cash promotions and free-bet winnings paid into players’ wallets are deducted the day they’re paid. Each shareholder takes their own share of the partner pool; the part no one holds is saved in the Savings account, and the operating pool keeps the rest to pay affiliates and running costs. A losing day is carried forward and earned back before anything is shared." />
       {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
       <RevenueLockGate>
         {error && !error.includes('403') && <Notice tone="red">{error}</Notice>}

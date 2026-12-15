@@ -52,7 +52,10 @@ def real_money(start: datetime, end: datetime) -> dict:
     # Bonus becoming real money: sportsbook conversions into Winnings, and Aviator
     # bonus profit claimed into Deposit or Winnings.
     conversions = (_sum(qs.filter(kind='bonus_conversion', bucket=Bucket.WINNINGS))
-                   + _sum(qs.filter(kind='bonus_profit', bucket__in=cash)))
+                   + _sum(qs.filter(kind='bonus_profit', bucket__in=cash))
+                   # One wallet: free-bet winnings and cash promotions paid into it.
+                   + _sum(qs.filter(kind='freebet_win'))
+                   + _sum(qs.filter(kind='bonus', bucket=Bucket.DEPOSIT)))
     return {'stakes': stakes, 'wins': wins, 'bonus_conversions': conversions, 'ggr': stakes - wins - conversions}
 
 

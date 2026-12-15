@@ -56,10 +56,6 @@ class TicketLimitTests(TestCase):
             self.single('5', odds='1.49')
         self.single('5', odds='1.50')
 
-    def test_bonus_tickets_stake_the_whole_wallet_whatever_the_stake_limits(self):
-        slip = sb.place_accumulator(stake=D('2000'), legs=legs(10), player_id=self.player.id, wallet='bonus')
-        self.assertEqual(slip.stake, D('2000.00'))
-
     def test_staff_changes_apply_to_the_next_bet_and_the_slip(self):
         res = self.staff.put('/api/admin/wallet-rules/', {'min_stake': '2', 'max_stake': '50', 'max_selections': 12},
                              format='json')

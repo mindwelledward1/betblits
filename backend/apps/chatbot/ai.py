@@ -65,15 +65,15 @@ def knowledge() -> str:
         '',
         'ACCOUNT: register on the website with a username, email, password and an agent code (from an agent). '
         'Identity verification (KYC) is needed before withdrawing: Account → Verification.',
-        'WALLETS: Deposit (money paid in), Winnings (won money; withdrawable), Bonus (promotion money; must be played first).',
+        'WALLET: one wallet for everything (deposits, winnings, cash promotions). There is no Bonus or Winnings wallet any more.',
         f'BETTING: stake {_m(rules.min_stake)} to {_m(rules.max_stake)} per ticket, up to {rules.max_selections} matches per ticket. '
-        f'Minimum ticket odds: {rules.deposit_min_odds} from the Deposit wallet, {rules.bonus_min_odds} from Bonus. '
+        f'Minimum ticket odds: {rules.deposit_min_odds}. '
         'Singles or multiples (accumulators). Several picks from the same match (e.g. Win & BTTS) combine into one entry at one '
         'price that accounts for how they move together.',
-        f'BONUS WALLET: sports only, a multiple of at least {rules.bonus_min_legs} selections each at least {rules.bonus_min_leg_odds}; '
-        f'win {rules.bonus_wins_to_convert} bonus tickets in a row and the bonus moves to Winnings (up to {_m(rules.bonus_max_conversion)}). '
-        f'Unused bonus expires after {rules.bonus_expiry_hours} hours.',
-        f'WITHDRAWALS: from Winnings, fee {wd.fee_percent.normalize():f}%; from Deposit, fee {wd.deposit_fee_percent.normalize():f}%. '
+        'FREE BETS: deposit promotions give free bets. On the website bet slip (or in Aviator) the player picks "Free bet" '
+        'instead of the wallet; its value is the stake, a win pays the winnings only (not the stake), up to the max win '
+        'set on that promotion, into the wallet. A voided ticket gives the free bet back. Free bets expire.',
+        f'WITHDRAWALS: from the wallet, no fee, once deposits have been bet {wd.min_turnover_percent}% (0 = no rule). '
         f'Minimum {_m(wd.min_amount)}, maximum {_m(wd.max_amount)} at once, {_m(wd.daily_max)} a day. Staff pay them; the player is notified.',
     ]
     methods = [m.name for m in PaymentMethod.objects.filter(deposit_enabled=True)]
@@ -125,7 +125,7 @@ def account_summary(player_id: int) -> str:
     fmt = '%d %b %H:%M'
     return '\n'.join([
         f'PLAYER: {p.username}, identity {p.kyc_status}.',
-        f'BALANCES: Deposit {_m(b["deposit"])}, Winnings {_m(b["winnings"])}, Bonus {_m(b["bonus"])}.',
+        f'WALLET (one wallet for everything): {_m(sum(b.values()))}.',
         'RECENT DEPOSITS: ' + ('; '.join(f'{_m(d.amount)} {d.method} {d.status} {timezone.localtime(d.created_at):{fmt}}'
                                          for d in deps) or 'none'),
         'RECENT WITHDRAWALS: ' + ('; '.join(f'{_m(w.amount)} {w.get_status_display()} {timezone.localtime(w.created_at):{fmt}}'

@@ -40,24 +40,23 @@ def _get_player_or_404(request):
 
 
 def wallets_payload(player_id: int) -> dict:
-    """The three balances and the rules for betting from each — what the bet
-    slip and wallet screens show."""
-    from .models import WalletRules, WithdrawalSettings
+    """The one wallet's balance (the old Deposit/Bonus/Winnings keys stay for
+    older screens: everything is in 'deposit', the others are 0)."""
+    from .models import WalletRules
+    from . import withdrawals
     dto = services.get_balance_dto(player_id)
     rules = WalletRules.load()
     return {
         'balance': str(dto.balance), 'currency': dto.currency,
         'wallets': {
-            'deposit': {'balance': str(dto.deposit), 'min_odds': str(rules.deposit_min_odds), 'withdrawable': True},
-            'bonus': {'balance': str(dto.bonus), 'min_odds': str(rules.bonus_min_odds), 'withdrawable': False,
-                      'expires_at': bonus.expires_at(player_id)},
-            'winnings': {'balance': str(dto.winnings), 'min_odds': str(rules.winnings_min_odds), 'withdrawable': True},
+            'deposit': {'balance': str(dto.balance), 'min_odds': str(rules.deposit_min_odds), 'withdrawable': True},
+            'bonus': {'balance': '0.00', 'min_odds': str(rules.deposit_min_odds), 'withdrawable': False, 'expires_at': None},
+            'winnings': {'balance': '0.00', 'min_odds': str(rules.deposit_min_odds), 'withdrawable': True},
         },
-        'withdrawable': str(dto.winnings),
-        'withdrawal_fee_percent': str(WithdrawalSettings.load().fee_percent),
-        'deposit_withdrawal_fee_percent': str(WithdrawalSettings.load().deposit_fee_percent),
-        # Bonus wallet rules and how far the player is towards unlocking it.
-        'bonus_rules': bonus.progress(player_id),
+        'withdrawable': str(withdrawals.withdrawable(player_id)),
+        'withdrawal_fee_percent': '0',
+        'deposit_withdrawal_fee_percent': '0',
+        'bonus_rules': None,
     }
 
 
@@ -69,11 +68,9 @@ class BonusProfitClaimView(APIView):
         player, err = _get_player_or_404(request)
         if err:
             return err
-        try:
-            out = bonus.claim_aviator_profit(player.id, amount=request.data.get('amount'), to=str(request.data.get('to') or ''))
-        except (services.WalletRuleError, InvalidOperation, ValueError, TypeError) as exc:
-            return Response({'detail': str(exc) or 'Enter a valid amount.'}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({**out, 'wallet': wallets_payload(player.id)})
+        # The Bonus wallet is gone (one wallet): there is no bonus profit to claim.
+        return Response({'detail': 'There is no bonus profit to claim: BetBlits now has one wallet.'},
+                        status=status.HTTP_410_GONE)
 
 
 class WalletView(APIView):
@@ -380,14 +377,11 @@ class WithdrawQuoteView(APIView):
         player, err = _get_player_or_404(request)
         if err:
             return err
-        wallet = str(request.data.get('wallet') or '')
-        if wallet == 'bonus':
-            return Response({'detail': 'Bonus money can be bet on sports, not withdrawn.'}, status=status.HTTP_403_FORBIDDEN)
         try:
-            out = withdrawals.quote(request.data.get('amount'), wallet)
+            out = withdrawals.quote(request.data.get('amount'))
         except withdrawals.WithdrawalError as exc:
             return Response({'detail': str(exc)}, status=exc.code)
-        out['available'] = str(withdrawals.withdrawable(player.id, wallet))
+        out['available'] = str(withdrawals.withdrawable(player.id))
         return Response(out)
 
 
@@ -616,7 +610,7 @@ class AdminDepositRefundView(APIView):
 
     def get(self, request, pk: int):
         from . import withdrawals
-        return Response({'deposit_balance': str(services.get_balances(pk)['deposit']),
+        return Response({'deposit_balance': str(services.get_balance(pk)),
                          'destinations': withdrawals.refund_destinations(pk),
                          'reasons': withdrawals.REFUND_REASONS})
 

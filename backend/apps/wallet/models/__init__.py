@@ -5,7 +5,7 @@ from .ledger import LedgerEntry
 from .method import PaymentMethod
 from .payment import PaymentTransaction
 from .rules import BonusRollover, WalletRules
-from .wallet import BALANCE_FIELD, Bucket, Wallet
+from .wallet import BALANCE_FIELD, ONE_WALLET, Bucket, Wallet
 from .withdrawal import WithdrawalRequest, WithdrawalSettings
 
-__all__ = ['Bucket', 'BALANCE_FIELD', 'Wallet', 'LedgerEntry', 'PaymentGateway', 'PaymentMethod', 'PaymentTransaction', 'WithdrawalRequest', 'WithdrawalSettings', 'WalletRules', 'BonusRollover']
+__all__ = ['Bucket', 'BALANCE_FIELD', 'ONE_WALLET', 'Wallet', 'LedgerEntry', 'PaymentGateway', 'PaymentMethod', 'PaymentTransaction', 'WithdrawalRequest', 'WithdrawalSettings', 'WalletRules', 'BonusRollover']

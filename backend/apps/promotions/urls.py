@@ -5,7 +5,7 @@ from .bulk_views import AdminBulkGrantView, AdminBulkGrantsView
 from .cashback_views import AdminCashbackView
 
 from .views import (
-    AdminAnnouncementView, AdminDepositBonusViewSet, AdminPromoCodeViewSet, PromoCodeCheckView, AnnouncementView, DepositBonusListView, BannerImageUploadView, BannerImageView, BannerViewSet, MyClaimsViewSet, PromotionViewSet, TournamentViewSet,
+    AdminAnnouncementView, AdminDepositBonusViewSet, AdminPromoCodeViewSet, PromoCodeCheckView, AnnouncementView, DepositBonusListView, MyFreeBetsView, BannerImageUploadView, BannerImageView, BannerViewSet, MyClaimsViewSet, PromotionViewSet, TournamentViewSet,
 )
 
 router = SimpleRouter()
@@ -25,6 +25,7 @@ urlpatterns = [
     path('admin/bulk-grants/', AdminBulkGrantsView.as_view(), name='admin-bulk-grants'),
     path('admin/bulk-grants/<int:pk>/', AdminBulkGrantView.as_view(), name='admin-bulk-grant'),
     path('promotions/deposit-bonuses/', DepositBonusListView.as_view(), name='deposit-bonuses'),
+    path('promotions/free-bets/', MyFreeBetsView.as_view(), name='my-free-bets'),
     path('promotions/banner-images/', BannerImageUploadView.as_view(), name='banner-image-upload'),
     path('promotions/banner-images/<int:pk>/', BannerImageView.as_view(), name='banner-image'),
     *router.urls,

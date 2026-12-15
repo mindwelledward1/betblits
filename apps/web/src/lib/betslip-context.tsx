@@ -171,9 +171,12 @@ interface BetslipContextValue {
   loadCode: (code: string) => Promise<{ ok: boolean; message: string }>;
   status: string | null;
   busy: boolean;
-  /** The wallet the player chose to pay from — nothing is placed until they pick one. */
+  /** The wallet that pays: there is one wallet, so always 'deposit'. */
   wallet: WalletId | null;
   setWallet: (w: WalletId) => void;
+  /** A free bet the player chose to play instead of paying (its amount is the stake), or null. */
+  freeBetId: number | null;
+  setFreeBetId: (id: number | null) => void;
   /** Event ids whose picks can't share a multiple (they contradict or overlap). */
   conflictingEvents: Set<string>;
   /** Why (from the server's same-match check), shown on those picks. */
@@ -231,7 +234,8 @@ export function BetslipProvider({ children }: { children: React.ReactNode }) {
   const [legStakes, setLegStakes] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [wallet, setWallet] = useState<WalletId | null>(null);
+  const [wallet, setWallet] = useState<WalletId | null>('deposit');
+  const [freeBetId, setFreeBetId] = useState<number | null>(null);
   const [oddsPolicy, setOddsPolicyState] = useState<OddsPolicy>('higher');
   const oddsPolicyRef = useRef<OddsPolicy>('higher');
   oddsPolicyRef.current = oddsPolicy;
@@ -563,7 +567,7 @@ export function BetslipProvider({ children }: { children: React.ReactNode }) {
     if (legs.length === 0) { setStatus('Add a selection first.'); return; }
     if (legs.some((l) => l.suspended)) { setStatus('Remove suspended selections to place your bet.'); return; }
     if (legs.some((l) => l.changedFrom != null)) { setStatus('Odds changed — accept the new prices to continue.'); return; }
-    if (!wallet) { setStatus('Choose which wallet to bet from.'); return; }
+    if (freeBetId != null && mode === 'singles') { setStatus('A free bet is one ticket — switch to Multiple to use it.'); return; }
 
     setBusy(true); setStatus('Placing…');
 
@@ -602,7 +606,7 @@ export function BetslipProvider({ children }: { children: React.ReactNode }) {
     } else {
       const stakeNum = Number(accaStake);
       if (!stakeNum || stakeNum <= 0) { setStatus('Enter a valid stake.'); setBusy(false); return; }
-      const problem = stakeProblem(limits, stakeNum, wallet)
+      const problem = (freeBetId != null ? null : stakeProblem(limits, stakeNum, wallet))
         ?? (limits && legs.length > limits.maxSelections ? `A ticket can have at most ${limits.maxSelections} selections.` : null);
       if (problem) { setStatus(problem); setBusy(false); return; }
       if (conflictingEvents.size > 0) {
@@ -610,9 +614,10 @@ export function BetslipProvider({ children }: { children: React.ReactNode }) {
         setBusy(false);
         return;
       }
+      const free = freeBetId != null ? { free_bet_id: freeBetId } : {};
       const res = legs.length === 1
-        ? await authedPost('/bets/', { ...legPayload(legs[0]), stake: stakeNum, wallet, accept_odds: oddsPolicy }, accessToken)
-        : await authedPost('/betslips/', { stake: stakeNum, legs: legs.map(legPayload), wallet, accept_odds: oddsPolicy }, accessToken);
+        ? await authedPost('/bets/', { ...legPayload(legs[0]), stake: stakeNum, wallet, accept_odds: oddsPolicy, ...free }, accessToken)
+        : await authedPost('/betslips/', { stake: stakeNum, legs: legs.map(legPayload), wallet, accept_odds: oddsPolicy, ...free }, accessToken);
       announceWalletChange();
       if (res.error) {
         // The API names the first stale outcome; move that leg to its new price.
@@ -633,6 +638,7 @@ export function BetslipProvider({ children }: { children: React.ReactNode }) {
           ? `${legs.length === 1 ? 'Bet' : 'Multiple'} placed — confirming in-play price…`
           : legs.length === 1 ? 'Bet placed.' : 'Multiple placed.');
         setLegs([]);
+        setFreeBetId(null);
         if (inPlay) {
           setBusy(false);
           const path = legs.length === 1 ? `/bets/${placed!.id}/` : `/betslips/${placed!.id}/`;
@@ -642,11 +648,11 @@ export function BetslipProvider({ children }: { children: React.ReactNode }) {
       }
     }
     setBusy(false);
-  }, [accessToken, legs, mode, legStakes, accaStake, conflictingEvents, conflictMessage, applyPriceChange, confirmInPlay, wallet, limits, oddsPolicy]);
+  }, [accessToken, legs, mode, legStakes, accaStake, conflictingEvents, conflictMessage, applyPriceChange, confirmInPlay, wallet, limits, oddsPolicy, freeBetId]);
 
   const value: BetslipContextValue = {
     legs, limits, mode, setMode, accaStake, setAccaStake, legStakes, setLegStake,
-    combinedOdds, potentialPayout, bonus, maxBonusPercent: Math.max(0, ...(ladder?.tiers.map((t) => t.percent) ?? [0])), loadCode, status, busy, wallet, setWallet, conflictingEvents, conflictMessage, sameMatchPercent, matchGroups, fixtures,
+    combinedOdds, potentialPayout, bonus, maxBonusPercent: Math.max(0, ...(ladder?.tiers.map((t) => t.percent) ?? [0])), loadCode, status, busy, wallet, setWallet, freeBetId, setFreeBetId, conflictingEvents, conflictMessage, sameMatchPercent, matchGroups, fixtures,
     isOnSlip, isOutcomeOnSlip, toggleLeg, addCombo, removeLeg, clear, place,
     hasPriceChanges, hasSuspended, acceptPriceChanges, oddsPolicy, setOddsPolicy,
     slipOpen, setSlipOpen,

@@ -27,7 +27,8 @@ class Base(TestCase):
         self.boss.force_authenticate(User.objects.create_superuser('boss', 'b@example.com', 'x'))
 
     def bal(self):
-        return {k: str(v) for k, v in wallet.get_balances(self.player.id).items()}
+        """The one wallet in the old three-key shape (Bonus and Winnings stay 0)."""
+        return {'deposit': str(wallet.get_balance(self.player.id)), 'bonus': '0.00', 'winnings': '0.00'}
 
     def won_single(self, stake='10', odds='3.00', bucket='deposit'):
         bet = sb.place_bet(wallet=bucket, event='A v B', stake=D(stake), odds=D(odds), player_id=self.player.id)
@@ -37,13 +38,13 @@ class Base(TestCase):
 class SingleTests(Base):
     def test_lost_takes_back_stake_and_winnings(self):
         bet = self.won_single()                                     # paid 30: 10 stake back to Deposit, 20 to Winnings
-        self.assertEqual(self.bal(), {'deposit': '100.00', 'bonus': '0.00', 'winnings': '20.00'})
+        self.assertEqual(self.bal(), {'deposit': '120.00', 'bonus': '0.00', 'winnings': '0.00'})
         record = reversal.reverse('single', bet.id, outcome='lost', reason='Wrong result entered', by='boss')
         self.assertEqual((record.owed, record.recovered, record.shortfall), (D('30.00'), D('30.00'), D('0.00')))
         self.assertEqual(self.bal(), {'deposit': '90.00', 'bonus': '0.00', 'winnings': '0.00'})
         bet.refresh_from_db()
         self.assertEqual((bet.status, bet.payout), ('lost', D('0.00')))
-        self.assertEqual(LedgerEntry.objects.filter(kind='bet_reversal').count(), 2)
+        self.assertEqual(LedgerEntry.objects.filter(kind='bet_reversal').count(), 1)    # one wallet
         self.assertTrue(AuditLog.objects.filter(event_type='ticket_reversed', player_id=self.player.id).exists())
 
     def test_void_takes_back_only_the_winnings(self):
@@ -118,15 +119,6 @@ class MultipleAndBonusTests(Base):
         self.assertEqual(self.bal(), {'deposit': '99.00', 'bonus': '0.00', 'winnings': '0.00'}, before)
         slip.refresh_from_db()
         self.assertEqual((slip.status, slip.payout, slip.bonus), ('lost', D('0.00'), D('0.00')))
-
-    def test_a_bonus_ticket_comes_back_out_of_the_bonus_wallet(self):
-        wallet.credit(player_id=self.player.id, amount=D('5'), kind='bonus', idempotency_key='r:b')
-        slip = self.won_slip(bucket='bonus', stake='5')
-        self.assertEqual(self.bal()['bonus'], '5120.00')
-        reversal.reverse('multiple', slip.id, outcome='lost', reason='Leg settled wrongly', by='boss')
-        self.assertEqual(self.bal(), {'deposit': '100.00', 'bonus': '0.00', 'winnings': '0.00'})
-        from apps.wallet import bonus
-        self.assertEqual(bonus.progress(self.player.id)['wins'], 0)
 
 
 class ApiTests(Base):

@@ -69,7 +69,7 @@ class DepositBonusSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DepositBonus
-        fields = ['id', 'name', 'active', 'min_deposit', 'max_deposit', 'percent', 'max_bonus',
+        fields = ['id', 'name', 'active', 'min_deposit', 'max_deposit', 'reward', 'freebet_count', 'freebet_amount', 'freebet_max_win', 'freebet_min_odds', 'freebet_days', 'percent', 'max_bonus',
                   'wagering_multiplier', 'limit', 'starts_at', 'ends_at', 'created_at', 'updated_at']
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -80,9 +80,24 @@ class DepositBonusSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'min_deposit': 'Can’t be negative.'})
         if high is not None and low is not None and high < low:
             raise serializers.ValidationError({'max_deposit': 'Must be at least the minimum deposit.'})
-        pct = get('percent')
-        if pct is not None and not (Decimal('0') < pct <= Decimal('500')):
-            raise serializers.ValidationError({'percent': 'Between 0 and 500%.'})
+        if (get('reward') or DepositBonus.Reward.FREEBET) == DepositBonus.Reward.FREEBET:   # the default type
+            count, each = get('freebet_count') or 0, get('freebet_amount') or Decimal('0')
+            if not 1 <= count <= 50:
+                raise serializers.ValidationError({'freebet_count': 'Give 1 to 50 free bets.'})
+            if not Decimal('0.10') <= each <= Decimal('1000'):
+                raise serializers.ValidationError({'freebet_amount': 'Each free bet is worth 0.10 to 1000.'})
+            if (get('freebet_max_win') or 0) < 0:
+                raise serializers.ValidationError({'freebet_max_win': 'Can’t be negative (0 = no cap).'})
+            odds = get('freebet_min_odds')
+            if odds is None or not Decimal('1') <= odds <= Decimal('1000'):
+                raise serializers.ValidationError({'freebet_min_odds': 'Between 1.00 and 1000.'})
+            days = get('freebet_days') or 0
+            if not 1 <= days <= 90:
+                raise serializers.ValidationError({'freebet_days': '1 to 90 days.'})
+        else:
+            pct = get('percent')
+            if pct is None or not (Decimal('0') < pct <= Decimal('500')):
+                raise serializers.ValidationError({'percent': 'Between 0 and 500%.'})
         if (get('max_bonus') or 0) < 0:
             raise serializers.ValidationError({'max_bonus': 'Can’t be negative (0 = no cap).'})
         if (get('wagering_multiplier') or 0) < 0:
@@ -98,7 +113,8 @@ class PublicDepositBonusSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DepositBonus
-        fields = ['id', 'name', 'min_deposit', 'max_deposit', 'percent', 'max_bonus', 'wagering_multiplier', 'limit', 'ends_at']
+        fields = ['id', 'name', 'min_deposit', 'max_deposit', 'reward', 'freebet_count', 'freebet_amount', 'freebet_max_win', 'freebet_min_odds', 'freebet_days', 'percent', 'max_bonus', 'wagering_multiplier',
+                  'limit', 'ends_at']
         read_only_fields = fields
 
 

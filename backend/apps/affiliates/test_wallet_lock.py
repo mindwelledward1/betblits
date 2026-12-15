@@ -43,7 +43,7 @@ class WalletLockTests(TestCase):
     def test_agent_chooses_to_move_unlocked_money_to_winnings(self):
         self.earn('40', self.last_month)
         services.request_payout(affiliate_id=self.agent.id, amount='40', method='wallet')
-        self.assertEqual(wallet_services.get_balances(self.player.id)['winnings'], D('40.00'))
+        self.assertEqual(wallet_services.get_balance(self.player.id), D('40.00'))
         self.assertEqual(services.balance(Affiliate.objects.get(pk=self.agent.pk))['available'], D('0.00'))
 
     def test_next_month_everything_earned_before_unlocks(self):
@@ -64,7 +64,7 @@ class WalletLockTests(TestCase):
     def test_auto_payout_off_keeps_earnings_out_of_winnings(self):
         self.earn('40', self.last_month)
         services.pay_out_earnings()
-        self.assertEqual(wallet_services.get_balances(self.player.id)['winnings'], D('0.00'))
+        self.assertEqual(wallet_services.get_balance(self.player.id), D('0.00'))
 
     def test_switching_the_lock_off_frees_everything(self):
         self.earn('15', self.today)

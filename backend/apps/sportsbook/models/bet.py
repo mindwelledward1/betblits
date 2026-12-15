@@ -52,6 +52,10 @@ class Bet(models.Model):
     payout = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     # Placed while the match was being played (in-play / live betting). Shown on the ticket.
     in_play = models.BooleanField(default=False)
+    # Paid with a free bet (promotions.FreeBet): the stake cost the player
+    # nothing, a win pays the (capped) profit only, a void gives the free bet back.
+    free_bet = models.ForeignKey('promotions.FreeBet', null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name='+')
     # Cash-out: what has been paid out early, and the part of the original
     # stake that bought it. A partial cash-out lowers `stake` (the part still
     # riding) by `stake_cashed_out`; a full one ends the ticket as CASHED_OUT.

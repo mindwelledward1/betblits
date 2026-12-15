@@ -164,14 +164,18 @@ def live_deposit_bonuses():
 
 
 def deposit_bonus_for(amount: Decimal, tiers) -> tuple[DepositBonus | None, Decimal]:
-    """The tier that gives this deposit the biggest bonus, and that bonus."""
+    """The tier that gives this deposit the biggest bonus, and that bonus (for
+    a free-bet tier, the free bets' total value)."""
     best, bonus = None, Decimal('0')
     for tier in tiers:
         if amount < tier.min_deposit or (tier.max_deposit is not None and amount > tier.max_deposit):
             continue
-        value = utils.quantize(amount * tier.percent / Decimal('100'))
-        if tier.max_bonus > 0:
-            value = min(value, tier.max_bonus)
+        if tier.reward == DepositBonus.Reward.FREEBET:
+            value = utils.quantize(Decimal(tier.freebet_count) * tier.freebet_amount)
+        else:
+            value = utils.quantize(amount * tier.percent / Decimal('100'))
+            if tier.max_bonus > 0:
+                value = min(value, tier.max_bonus)
         if value > bonus:
             best, bonus = tier, value
     return best, bonus
@@ -211,6 +215,8 @@ def on_deposit(*, player_id: int, amount: Decimal, deposit_id: int) -> Promotion
     if tier is None or bonus <= 0:
         return None
     promo = _tier_promotion(tier)
+    if tier.reward == DepositBonus.Reward.FREEBET:
+        return _give_free_bets(tier, promo, player_id=player_id, amount=amount, deposit_id=deposit_id, value=bonus)
     required = utils.wagering_requirement(bonus, tier.wagering_multiplier)
     claim, created = PromotionClaim.objects.get_or_create(
         source=f'deposit:{deposit_id}',
@@ -235,6 +241,38 @@ def on_deposit(*, player_id: int, amount: Decimal, deposit_id: int) -> Promotion
         body=(f'You got {bonus} ({tier.percent.normalize():f}% of your {utils.quantize(amount)} deposit) in your '
               'Bonus wallet. Bet it on a sports multiple; win the bonus bets in a row shown on your wallet page and '
               'it moves to your Winnings.'),
+    )
+    return claim
+
+
+def _give_free_bets(tier: DepositBonus, promo: Promotion, *, player_id: int, amount: Decimal, deposit_id: int,
+                    value: Decimal) -> PromotionClaim:
+    """A free-bet tier: the claim records the tickets' total value (nothing to
+    wager, nothing in any wallet) and the player gets the tickets."""
+    from . import free_bets
+    claim, created = PromotionClaim.objects.get_or_create(
+        source=f'deposit:{deposit_id}',
+        defaults={'player_id': player_id, 'promotion': promo, 'bonus_amount': value, 'wagering_required': 0},
+    )
+    if not created or _refused(claim, promo.code):
+        return claim
+    free_bets.issue(player_id=player_id, count=tier.freebet_count, amount=tier.freebet_amount,
+                    max_win=tier.freebet_max_win, min_odds=tier.freebet_min_odds, days=tier.freebet_days,
+                    claim=claim, name=tier.name)
+    claim.bonus_credited = True
+    claim.status = PromotionClaim.Status.COMPLETED
+    claim.completed_at = timezone.now()
+    claim.save(update_fields=['bonus_credited', 'status', 'completed_at'])
+    from apps.notifications import services as notif_services
+    each = f'{tier.freebet_amount:.2f}'
+    cap = f' (max win {tier.freebet_max_win:.2f} each)' if tier.freebet_max_win > 0 else ''
+    notif_services.notify(
+        player_id=player_id, kind='bonus_credited',
+        title=f'{tier.name}: {tier.freebet_count} free bet{"s" if tier.freebet_count != 1 else ""}',
+        body=(f'Your {utils.quantize(amount)} deposit earned you {tier.freebet_count} free bet'
+              f'{"s" if tier.freebet_count != 1 else ""} of {each}{cap}. Use them on a sports ticket or an Aviator '
+              f'round within {tier.freebet_days} day{"s" if tier.freebet_days != 1 else ""}; winnings go to your '
+              'Winnings wallet.'),
     )
     return claim
 

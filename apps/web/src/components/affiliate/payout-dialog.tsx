@@ -8,7 +8,7 @@ import { authedPost } from '@/lib/use-api';
 
 export interface PayoutOptions {
   methods: { id: string; label: string }[]; min_payout: string; kyc_verified: boolean;
-  /** Earnings are paid into the Winnings wallet as soon as they are final; withdraw them from the wallet. */
+  /** Earnings are paid into the wallet as soon as they are final; withdraw them from the wallet. */
   auto_payout?: boolean;
 }
 

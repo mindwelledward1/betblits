@@ -8,9 +8,10 @@ import { FlightScene } from '@/components/jet/flight-scene';
 import { BetsList, HistoryStrip } from '@/components/jet/side-panels';
 import { useAuth } from '@/lib/auth-context';
 import { authedPost } from '@/lib/use-api';
-import { multiplierAt, useJet, useJetChat, type BonusAviator, type FreeSpinOffer, type JetBet, type JetRound } from '@/lib/jet';
+import { multiplierAt, useJet, useJetChat, type FreeBet, type FreeSpinOffer, type JetBet, type JetRound } from '@/lib/jet';
 import * as sound from '@/lib/jet-sound';
-import { GAME_WALLET_IDS, WALLET_LABEL } from '@/lib/wallets';
+import { announceWalletChange } from '@/lib/wallets';
+import { useFreeBets } from '@/lib/free-bets';
 
 /** Plays the game's sounds from state changes: take-off, engine, countdown, crash and the player's cash-outs. */
 function useGameSounds(round: JetRound | null, multiplier: number, myBets: JetBet[], now: () => number) {
@@ -138,7 +139,9 @@ const EMPTY: JetBet[] = [];
 /** The multiplayer crash game (named in the admin; BetBlits Aviator by default). */
 export default function AviatorPage() {
   const { user } = useAuth();
-  const { state, error, now, placeBet, cancelBet, cashOut, claimBonusProfit, reload } = useJet();
+  const { state, error, now, placeBet, cancelBet, cashOut, reload } = useJet();
+  // Deposit-promotion free bets can be played here too, after Aviator's own.
+  const { freeBets: promoFreeBets } = useFreeBets();
   const [multiplier, setMultiplier] = useState(1);
   const [rulesOpen, setRulesOpen] = useState(false);
   const chat = useJetChat();
@@ -171,6 +174,10 @@ export default function AviatorPage() {
   }
 
   const s = state.settings;
+  const slotFreeBets: FreeBet[] = [
+    ...(state.free_bets ?? []),
+    ...promoFreeBets.map((fb) => ({ id: fb.id, amount: fb.amount, expires_at: fb.expires_at, promo: true, max_win: fb.max_win })),
+  ];
   const myBet = (slot: number) => state.my_bets.find((b) => b.slot === slot && b.round === round?.id);
 
   return (
@@ -178,20 +185,10 @@ export default function AviatorPage() {
       <header className="-mx-2 -mt-2 mb-2 flex items-center gap-3 border-b border-[#2c2d30] bg-[#1b1c1d] px-3 py-2 text-white sm:-mx-3 sm:-mt-3 sm:mb-3">
         <GameLogo name={s.display_name} />
         {state.wallets && (
-          // Bets pay from Deposit while it covers the stake, then Winnings (the server picks per bet).
-          <div
-            className="ml-auto flex flex-col items-end rounded-full border border-[#2c2d30] bg-[#141516] px-3 py-1 leading-tight"
-            title={GAME_WALLET_IDS.map((id) => `${WALLET_LABEL[id]} ${Number(state.wallets![id]).toFixed(2)}`).join(' · ')}
-          >
-            <span className="text-sm font-extrabold tabular-nums text-[#28a909]">
-              {GAME_WALLET_IDS.reduce((sum, id) => sum + Number(state.wallets![id] ?? 0), 0).toFixed(2)}
-            </span>
-            <span className="text-[9.5px] font-semibold text-white/55">
-              Deposit {Number(state.wallets.deposit ?? 0).toFixed(2)} · Winnings {Number(state.wallets.winnings ?? 0).toFixed(2)}
-            </span>
+          <div className="ml-auto flex items-center rounded-full border border-[#2c2d30] bg-[#141516] px-3 py-1.5 leading-tight">
+            <span className="text-sm font-extrabold tabular-nums text-[#28a909]">{Number(state.balance ?? 0).toFixed(2)}</span>
           </div>
         )}
-        {state.bonus_aviator && <BonusProfitChip pot={state.bonus_aviator} onClaim={claimBonusProfit} />}
         <button onClick={() => setRulesOpen((v) => !v)} aria-label="How to play"
           className={`${state.wallets ? '' : 'ml-auto'} flex items-center gap-1.5 rounded-full bg-[#141516] px-3 py-1.5 text-xs font-bold text-white/80 hover:text-white`}>
           <BsInfoCircle size={13} /> <span className="hidden sm:inline">How to play</span>
@@ -224,16 +221,10 @@ export default function AviatorPage() {
           {s.bots_enabled && (
             <p className="mt-2 text-white/60">Includes simulated players for atmosphere.</p>
           )}
-          {Number(s.bonus_stake ?? 0) > 0 && (
-            <p className="mt-2 text-white/60">
-              Bonus bets: use your Bonus wallet {`$${Number(s.bonus_stake).toFixed(2)}`} at a time. A cash-out pays the profit only
-              (stake × multiplier minus the {`$${Number(s.bonus_stake).toFixed(2)}`}) into your bonus profit, which you claim to your
-              Deposit wallet, or to Winnings up to your bonus limit.
-            </p>
-          )}
           <p className="mt-2 text-white/60">
             Rain: free bets are dropped on players who are playing or chatting. A free bet pays your stake × the multiplier
-            minus the free stake, credited as a bonus; unused free bets expire after 24 hours.
+            minus the free stake, into your wallet; unused free bets expire after 24 hours. Free bets from deposit promotions
+            can be played here too.
           </p>
         </div>
       )}
@@ -265,11 +256,11 @@ export default function AviatorPage() {
               <BetPanel
                 key={slot} slot={slot} settings={s} round={round} bet={myBet(slot)} multiplier={multiplier}
                 loggedIn={!!user}
-                freeBet={(state.free_bets ?? [])[slot - 1]}
-                bonusBalance={Number(state.wallets?.bonus ?? 0)}
-                onPlace={async (stake, auto, freeId, bonus) => {
-                  // Deposit first, then Winnings — chosen by the server for each bet (or the Bonus wallet for a bonus bet).
-                  const r = await placeBet(slot, stake, auto, freeId, freeId ? null : bonus ? 'bonus' : 'auto');
+                freeBet={slotFreeBets[slot - 1]}
+                onPlace={async (stake, auto, freeId, _bonus, promo) => {
+                  // Paid from the one wallet, or with a free bet (Aviator's own, or a deposit-promotion one).
+                  const r = await placeBet(slot, stake, auto, freeId, freeId ? null : 'auto', promo);
+                  if (!r.error && promo) announceWalletChange();
                   if (!r.error) sound.playBet();
                   return r;
                 }}
@@ -299,59 +290,6 @@ export default function AviatorPage() {
     </div>
   );
 }
-
-/** The bonus-bet profit waiting to be claimed, with the two places it can go. */
-function BonusProfitChip({ pot, onClaim }: {
-  pot: BonusAviator;
-  onClaim: (to: 'deposit' | 'winnings') => Promise<{ error?: string; claimed?: string }>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<'' | 'deposit' | 'winnings'>('');
-  const [note, setNote] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
-  const toWinnings = Number(pot.max_to_winnings);
-  const hasProfit = Number(pot.profit) > 0;
-  // Nothing to claim: hidden, except to show the result of the claim just made.
-  if (!hasProfit && !note) return null;
-  async function claim(to: 'deposit' | 'winnings') {
-    setBusy(to); setNote(null);
-    const r = await onClaim(to);
-    setBusy('');
-    setNote(r.error
-      ? { tone: 'err', text: r.error }
-      : { tone: 'ok', text: `$${Number(r.claimed).toFixed(2)} moved to ${to === 'deposit' ? 'Deposit' : 'Winnings'}.` });
-  }
-  return (
-    <div className="relative">
-      <button onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 rounded-full border border-[#3b82f6]/60 bg-[#3b82f6]/15 px-3 py-1.5 text-xs font-bold text-[#93c5fd] hover:bg-[#3b82f6]/25">
-        <BsStars size={12} /> <span className="tabular-nums">${Number(pot.profit).toFixed(2)}</span>
-        <span className="hidden sm:inline">bonus profit · Claim</span>
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-2xl border border-[#2c2d30] bg-[#1b1c1d] p-3 text-xs text-white/80 shadow-2xl">
-          <p className="text-sm font-bold text-white">Bonus profit ${Number(pot.profit).toFixed(2)}</p>
-          <p className="mt-1">{hasProfit ? 'From your bonus bets. Claim it into a wallet:' : 'All claimed.'}</p>
-          <div className={`mt-3 grid gap-2 ${hasProfit ? '' : 'hidden'}`}>
-            <button disabled={!!busy} onClick={() => claim('deposit')}
-              className="rounded-xl bg-[#28a909] px-3 py-2 font-extrabold text-white disabled:opacity-60">
-              {busy === 'deposit' ? 'Moving…' : `All $${Number(pot.profit).toFixed(2)} to Deposit`}
-            </button>
-            <button disabled={!!busy || toWinnings <= 0} onClick={() => claim('winnings')}
-              className="rounded-xl border border-[#3b82f6] px-3 py-2 font-extrabold text-[#93c5fd] disabled:opacity-40">
-              {busy === 'winnings' ? 'Moving…' : toWinnings > 0 ? `$${toWinnings.toFixed(2)} to Winnings` : 'Winnings limit reached'}
-            </button>
-          </div>
-          <p className="mt-2 text-[10.5px] text-white/50">
-            Deposit money is played before it can be won back as Winnings. Winnings is withdrawable, up to your bonus limit
-            (a multiple of the bonus you were given, shared with sports bonus unlocks).
-          </p>
-          {note && <p className={`mt-2 font-semibold ${note.tone === 'err' ? 'text-[#f87171]' : 'text-[#22c55e]'}`}>{note.text}</p>}
-        </div>
-      )}
-    </div>
-  );
-}
-
 
 /** Free spins staff gave: claim them and they appear in the bet panel as free bets. */
 function FreeSpinOffers({ offers, onClaimed }: { offers: FreeSpinOffer[]; onClaimed: () => void }) {

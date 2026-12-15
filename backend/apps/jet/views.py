@@ -87,6 +87,7 @@ class BetView(APIView):
             bet = services.place_bet(player=player, stake=request.data.get('stake'), slot=slot,
                                      auto_cashout=request.data.get('auto_cashout'),
                                      free_bet_id=request.data.get('free_bet_id'),
+                                     promo_free_bet_id=request.data.get('promo_free_bet_id'),
                                      wallet=request.data.get('wallet'))
         except (services.JetError, InsufficientFunds) as exc:
             return _error(exc)

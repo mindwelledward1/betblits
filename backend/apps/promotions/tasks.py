@@ -23,3 +23,10 @@ def pay_cashback() -> list:
     """Hourly: pay any finished cashback period (idempotent; normally does nothing)."""
     from . import cashback
     return [{**r, 'total': str(r['total'])} for r in cashback.run()]
+
+
+@shared_task(name='apps.promotions.tasks.expire_free_bets')
+def expire_free_bets() -> int:
+    """Mark free bets past their date as expired."""
+    from . import free_bets
+    return free_bets.expire()

@@ -63,7 +63,7 @@ class RepriceTests(TestCase):
         reprice.run(apply=True)
         c.refresh_from_db()
         self.assertEqual(c.amount, D('0.10'))
-        self.assertEqual(wallet.get_balances(self.agent_player.id)['winnings'], D('0.10'))
+        self.assertEqual(wallet.get_balance(self.agent_player.id), D('0.10'))
 
     def test_future_commissions_use_ten_percent(self):
         reprice.set_terms(D('10'))

@@ -16,7 +16,13 @@ from apps.wallet import services as wallet
 
 
 def winnings(pid):
-    return wallet.get_balances(pid)['winnings']
+    return wallet.get_balance(pid)       # one wallet: refunds and cashback land in it
+
+
+def cashback_paid(pid):
+    from django.db.models import Sum
+    from apps.wallet.models import LedgerEntry
+    return LedgerEntry.objects.filter(wallet__player_id=pid, kind='cashback').aggregate(t=Sum('amount'))['t'] or D('0.00')
 
 
 class LostByOneRefundTests(TestCase):
@@ -100,10 +106,10 @@ class CashbackTests(TestCase):
         self.lose(self.q, '20', 2)                                    # lost 40: below every tier
         reports = cashback.run()
         self.assertEqual((reports[0]['paid'], reports[0]['total']), (1, D('25.00')))
-        self.assertEqual(wallet.get_balances(self.p.id)['winnings'], D('25.00'))
+        self.assertEqual(cashback_paid(self.p.id), D('25.00'))
         self.assertEqual(cashback.run(), [])                          # the period is done
         self.assertEqual(CashbackPayout.objects.count(), 1)
-        self.assertEqual(wallet.get_balances(self.q.id)['winnings'], D('0.00'))
+        self.assertEqual(cashback_paid(self.q.id), D('0.00'))
 
     def test_ticket_and_day_rules(self):
         self.lose(self.p, '100', 1)                                   # 100 lost but only 1 ticket: no tier

@@ -229,7 +229,7 @@ class MenuMixin:
             return [engine._reply(f'⚠️ {getattr(offer, "reason", "") or "No cash-out offer on this ticket right now."}', 'OPEN')]
         self._set_action({'type': 'cashout', 'kind': kind, 'id': t.id, 'value': str(offer.value)})
         return [engine._reply(f'💸 *Cash out {t.code or t.id}?*\n\n{self._ticket_block(kind, t)}\n\n'
-                              f'You get *{engine._money(offer.value)}* into your Winnings now and the ticket closes.\n'
+                              f'You get *{engine._money(offer.value)}* into your wallet now and the ticket closes.\n'
                               'Press Confirm within 2 minutes.', engine.CONFIRM, engine.CANCEL)]
 
     def _do_cashout(self, action: dict) -> list[dict]:
@@ -246,7 +246,7 @@ class MenuMixin:
             return [engine._reply(f'⚠️ {exc}', 'OPEN')]
         from apps.accounts import services as accounts
         accounts.audit(self.link.player_id, 'chat_cashout', None, kind=action['kind'], ticket=action['id'], value=action['value'])
-        return [engine._reply(f'✅ Cashed out *{engine._money(action["value"])}*. It is in your Winnings.', 'BALANCE', 'OPEN')]
+        return [engine._reply(f'✅ Cashed out *{engine._money(action["value"])}*. It is in your wallet.', 'BALANCE', 'OPEN')]
 
     # -- confirmations for cash-out and withdrawals --------------------------------------------
     def _set_action(self, action: dict) -> None:
@@ -331,7 +331,7 @@ class MenuMixin:
         pid = self.link.player_id
         cfg = WithdrawalSettings.load()
         destinations = services.withdraw_destinations(pid)
-        available = withdrawals.withdrawable(pid, 'winnings')
+        available = withdrawals.withdrawable(pid)
         cap_left = max(self.cfg.withdraw_daily_cap - withdrawals.requested_today(pid, self.now), Decimal('0'))
         if not destinations:
             return [engine._reply('We can only send chat withdrawals to a mobile-money number you have deposited from, '
@@ -339,8 +339,8 @@ class MenuMixin:
         if not args:
             nums = '\n'.join(f'• {label} ••{phone[-4:]}' for _, phone, label in destinations)
             return [engine._reply(
-                f'💵 *Withdraw*\n\nWinnings you can withdraw: *{engine._money(available)}*\n'
-                f'From chat today: up to *{engine._money(cap_left)}* · fee {cfg.fee_percent:.0f}%\n'
+                f'💵 *Withdraw*\n\nIn your wallet: *{engine._money(available)}*\n'
+                f'From chat today: up to *{engine._money(cap_left)}* · no fee\n'
                 f'Minimum {engine._money(cfg.min_amount)}\n\nWe send it to a number you deposited from:\n{nums}\n\n'
                 'Send *WITHDRAW* and the amount, e.g. *WITHDRAW 20*.', 'BALANCE', 'WITHDRAWALS')]
         try:
@@ -364,14 +364,14 @@ class MenuMixin:
             return [{'text': f'Where should we send *{engine._money(amount)}*?',
                      'list': {'button': 'Choose a number', 'title': 'Your numbers', 'rows': rows[:10]}}]
         try:
-            q = withdrawals.quote(amount, 'winnings', cfg)
+            q = withdrawals.quote(amount, cfg=cfg)
         except withdrawals.WithdrawalError as exc:
             return [engine._reply(f'⚠️ {exc}')]
         method, phone, label = choice
         self._set_action({'type': 'withdraw', 'amount': str(amount), 'method': method, 'phone': phone})
         return [engine._reply(
-            f'💵 *Confirm your withdrawal*\n\nFrom: Winnings\nAmount: {engine._money(amount)}\n'
-            f'Fee ({q["fee_percent"][:-3]}%): {engine._money(q["fee"])}\nYou receive: *{engine._money(q["payout_amount"])}*\n'
+            f'💵 *Confirm your withdrawal*\n\nAmount: {engine._money(amount)} (no fee)\n'
+            f'You receive: *{engine._money(q["payout_amount"])}*\n'
             f'To: {label} ••{phone[-4:]}\n\nType *CONFIRM* and your chat PIN, e.g. CONFIRM 1234, within 2 minutes.',
             engine.CANCEL)]
 
@@ -403,19 +403,21 @@ class MenuMixin:
 
     # -- bonuses ----------------------------------------------------------------------------------
     def my_bonus(self) -> list[dict]:
-        from apps.promotions import services as promos
-        from apps.wallet import services as wallet
         from . import engine
         if r := self._need_link():
             return r
-        st = promos.bonus_status(self.link.player_id)
-        bal = wallet.get_balances(self.link.player_id).get('bonus', Decimal('0'))
-        lines = ['🎁 *Your bonus*', '', f'Bonus wallet: *{engine._money(bal)}*']
-        if st['locked'] > 0:
-            lines.append(f'Locked by wagering: {engine._money(st["locked"])} · bet {engine._money(st["wagering_remaining"])} '
-                         'more to unlock it')
+        from apps.promotions import free_bets
+        fbs = list(free_bets.available(self.link.player_id))
+        lines = ['🎁 *Your free bets*', '']
+        if fbs:
+            for fb in fbs[:10]:
+                cap = f' · win up to {engine._money(fb.max_win)}' if fb.max_win > 0 else ''
+                lines.append(f'• {engine._money(fb.amount)} free bet{cap} · odds {fb.min_odds:.2f}+ · '
+                             f'until {fb.expires_at:%d %b}')
+            lines.append('')
+            lines.append('Use them on the website bet slip or in Aviator.')
         else:
-            lines.append('Nothing locked by wagering.')
+            lines.append('No free bets right now. Deposit promotions give free bets.')
         return [engine._reply('\n'.join(lines), 'OFFERS', 'MENU')]
 
     def offers(self) -> list[dict]:
@@ -513,7 +515,7 @@ class MenuMixin:
             ('How do I bet?', 'Send TODAY, open a match by its ID, tap a pick, then Place bet and Confirm.'),
             ('How do I link my account?', f'On the website open {engine.SITE_PATH}, get a code, send LINK and the code here.'),
             ('Is my money safe?', 'Bets, deposits and withdrawals follow the same rules as the website. Withdrawals need your PIN.'),
-            ('Where are my winnings?', 'In your Winnings wallet as soon as a ticket is settled. Send BALANCE.'),
+            ('Where are my winnings?', 'In your wallet as soon as a ticket is settled. Send BALANCE.'),
             ('A match is missing odds?', 'Prices close while a market is suspended; they come back when it reopens.'),
             ('Deposit not arrived?', 'Most arrive in a minute. If not, send SUPPORT with the amount and time.'),
         )

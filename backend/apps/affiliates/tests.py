@@ -166,8 +166,9 @@ class CommissionTests(Base):
         services.update_programme(cpa_min_turnover_multiple=1)
         a = self.referred('alice', self.affiliate)
         wallet_services.credit(player_id=a.id, amount=D('60'), kind='deposit', idempotency_key='rt-d')
-        wallet_services.credit(player_id=a.id, amount=D('60'), kind='bonus', idempotency_key='rt-b')
-        wallet_services.debit(player_id=a.id, amount=D('60'), kind='bet_stake', bucket='bonus', idempotency_key='rt-s1')
+        with wallet_services.legacy_buckets():           # Bonus-wallet play from before one wallet
+            wallet_services.credit(player_id=a.id, amount=D('60'), kind='bonus', idempotency_key='rt-b')
+            wallet_services.debit(player_id=a.id, amount=D('60'), kind='bet_stake', bucket='bonus', idempotency_key='rt-s1')
         self.assertEqual(services.compute_cpa(self.affiliate), 0)          # bonus stakes don't qualify
         row = services.cpa_audit(self.affiliate)['customers'][0]
         self.assertEqual((row['turnover'], row['state']), (D('0'), 'not_yet'))
@@ -325,8 +326,9 @@ class BonusTicketsEarnNothingTests(Base):
         from apps.wallet import services as wallet
         affiliate = self.make_affiliate()
         p = self.referred('carol', affiliate)
-        wallet.credit(player_id=p.id, amount=D('40'), kind='bonus', bucket='bonus', idempotency_key='b:carol')
-        wallet.debit(player_id=p.id, amount=D('40'), kind='bet_stake', bucket='bonus', idempotency_key='s:carol')  # lost bonus ticket
+        with wallet.legacy_buckets():                    # a Bonus-wallet ticket from before one wallet
+            wallet.credit(player_id=p.id, amount=D('40'), kind='bonus', bucket='bonus', idempotency_key='b:carol')
+            wallet.debit(player_id=p.id, amount=D('40'), kind='bet_stake', bucket='bonus', idempotency_key='s:carol')
         stats = services.referral_stats(affiliate)
         self.assertEqual(stats[p.id]['ngr'], D('0'))
         wallet.credit(player_id=p.id, amount=D('25'), kind='deposit', idempotency_key='d:carol')

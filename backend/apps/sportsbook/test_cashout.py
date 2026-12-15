@@ -145,9 +145,9 @@ class CashOutApiTests(TestCase):
         self.bet.refresh_from_db()
         self.assertEqual(self.bet.status, 'cashed_out')
         self.assertEqual(_balance(self.player), before + D('15.20'))
-        # Paid once: the stake back to the wallet it came from, the profit to winnings.
+        # Paid once, into the one wallet: the stake back and the profit.
         paid = LedgerEntry.objects.filter(reference__endswith=':cashout').order_by('id')
-        self.assertEqual([(e.bucket, e.amount) for e in paid], [('deposit', D('10.00')), ('winnings', D('5.20'))])
+        self.assertEqual([(e.bucket, e.amount) for e in paid], [('deposit', D('10.00')), ('deposit', D('5.20'))])
 
     def test_value_dropped_since_the_player_saw_it(self):
         Event.objects.filter(pk=self.ev.pk).update(odds=D('1.60'))  # now 11.87

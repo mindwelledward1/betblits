@@ -171,7 +171,7 @@ def bet_parts(bet: JetBet) -> dict[str, Decimal]:
 
 @transaction.atomic
 def place_bet(*, player, stake=None, slot: int = 1, auto_cashout=None, free_bet_id=None, now=None,
-              wallet=None) -> JetBet:
+              wallet=None, promo_free_bet_id=None) -> JetBet:
     """Bet on the round that is taking bets — with money from the wallet the
     player chose, or with one of the player's free bets (free_bet_id; its
     amount is the stake). Raises JetError (shown to the player) or
@@ -189,6 +189,16 @@ def place_bet(*, player, stake=None, slot: int = 1, auto_cashout=None, free_bet_
     if slot not in (1, 2):
         raise JetError('Choose bet 1 or bet 2.')
     free = None
+    if promo_free_bet_id not in (None, '') and free_bet_id in (None, ''):
+        # A deposit-promotion free bet: taken now, played as a one-off Jet free bet.
+        from apps.promotions import free_bets
+        try:
+            ticket = free_bets.take(player_id=player.id, free_bet_id=promo_free_bet_id, on='aviator')
+        except free_bets.FreeBetError as exc:
+            raise JetError(str(exc))
+        free_bet_id = JetFreeBet.objects.create(
+            player_id=player.id, amount=ticket.amount, source='promo', ticket=ticket,
+            expires_at=now + timedelta(days=1)).pk
     if free_bet_id not in (None, ''):
         free = (JetFreeBet.objects.select_for_update()
                 .filter(pk=free_bet_id, player_id=player.id, status=JetFreeBet.Status.AVAILABLE, expires_at__gt=now).first())
@@ -196,13 +206,10 @@ def place_bet(*, player, stake=None, slot: int = 1, auto_cashout=None, free_bet_
             raise JetError('That free bet has been used or has expired.')
         stake = free.amount
         wallet = 'bonus'  # a free bet is promotional money
-    # An Aviator bonus bet: always the fixed bonus stake ($0.10) from the Bonus wallet.
-    bonus_play = free is None and wallet == 'bonus'
-    if bonus_play:
-        from apps.wallet import bonus as bonus_rules
-        stake = bonus_rules.aviator_stake()
-        if stake <= 0:
-            raise JetError('Bonus money can only be used on sports bets.')
+    # There is no Bonus wallet any more: an old app asking for one plays from the wallet.
+    if free is None and wallet == 'bonus':
+        wallet = None
+    bonus_play = False
     stake = _money(stake, 'stake')
     parts: dict[str, Decimal] = {}
     # No wallet named: Deposit then Winnings, picked once the bet rules below pass
@@ -281,8 +288,15 @@ def cancel_bet(*, player_id: int, bet_id: int, now=None) -> JetBet:
 
 def _refund(bet: JetBet, now) -> None:
     if bet.is_free:
-        # The free bet goes back to the player, ready for another round.
-        JetFreeBet.objects.filter(bet=bet).update(status=JetFreeBet.Status.AVAILABLE, bet=None)
+        # The free bet goes back to the player, ready for another round (a
+        # promotion free bet back to the player's free bets).
+        jfree = JetFreeBet.objects.filter(bet=bet).select_related('ticket').first()
+        if jfree is not None and jfree.ticket_id:
+            from apps.promotions import free_bets
+            free_bets.give_back(jfree.ticket)
+            JetFreeBet.objects.filter(pk=jfree.pk).update(status=JetFreeBet.Status.EXPIRED, bet=None)
+        else:
+            JetFreeBet.objects.filter(bet=bet).update(status=JetFreeBet.Status.AVAILABLE, bet=None)
     else:
         for i, (bucket, amount) in enumerate(bet_parts(bet).items()):
             wallet_services.credit(
@@ -304,6 +318,11 @@ def _pay(bet: JetBet, multiplier: Decimal, cfg: JetSettings, now) -> JetBet:
         payout = max(payout - bet.stake, Decimal('0'))
         from apps.wallet import bonus as bonus_rules
         bonus_rules.add_aviator_profit(bet.player_id, payout)
+    elif bet.is_free and _promo_ticket(bet) is not None:
+        # A deposit-promotion free bet: the profit only, capped by its max win, into the wallet.
+        from apps.promotions import free_bets
+        payout = free_bets.pay_win(_promo_ticket(bet), player_id=bet.player_id, stake=bet.stake, payout=payout,
+                                   idempotency_key=f'jet:freewin:{bet.id}', reference=f'jet:round:{bet.round_id}:bet:{bet.id}:free-bet-win')
     elif bet.is_free:
         # Stake not returned: the winnings are paid as a bonus (a promo cost in
         # NGR), never as a casino win, and stay out of the round's totals.
@@ -336,6 +355,11 @@ def _pay(bet: JetBet, multiplier: Decimal, cfg: JetSettings, now) -> JetBet:
         JetRound.objects.filter(pk=bet.round_id).update(total_payout=F('total_payout') + payout)
     publish({'type': 'cashout', 'bet': bet_payload(bet)})
     return bet
+
+
+def _promo_ticket(bet: JetBet):
+    jfree = JetFreeBet.objects.filter(bet=bet).select_related('ticket').first()
+    return jfree.ticket if jfree is not None and jfree.ticket_id else None
 
 
 def _target(bet: JetBet, cfg: JetSettings) -> Decimal:

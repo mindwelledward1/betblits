@@ -263,9 +263,9 @@ class _Values(dict):
 
 PLACEHOLDERS = {
     'site': 'Site name', 'site_url': 'Website address', 'min_stake': 'Smallest stake', 'max_stake': 'Largest stake',
-    'max_selections': 'Most matches per ticket', 'deposit_min_odds': 'Minimum ticket odds (Deposit wallet)',
-    'bonus_min_odds': 'Minimum ticket odds (Bonus wallet)', 'bonus_rules': 'How the Bonus wallet works',
-    'withdrawal_fee': 'Fee withdrawing from Winnings', 'deposit_withdrawal_fee': 'Fee withdrawing from Deposit',
+    'max_selections': 'Most matches per ticket', 'deposit_min_odds': 'Minimum ticket odds',
+    'bonus_min_odds': 'Minimum ticket odds', 'bonus_rules': 'How free bets work',
+    'withdrawal_fee': 'Withdrawal fee (none)', 'deposit_withdrawal_fee': 'Withdrawal fee (none)',
     'min_withdrawal': 'Smallest withdrawal', 'max_withdrawal': 'Largest withdrawal at once',
     'daily_withdrawal_max': 'Most withdrawn a day', 'deposit_methods': 'Deposit methods switched on',
     'deposit_bonuses': 'Deposit bonuses running', 'promotions': 'Promotions running',
@@ -282,8 +282,8 @@ def refund_rule() -> str:
     if not r.enabled:
         return 'There is no lost-by-one refund at the moment.'
     return (f'A multiple with ticket odds above {_n(r.min_odds)} that lost on exactly one match gets back stake × ticket '
-            f'odds ÷ {_n(r.divisor)} ÷ the lost match’s odds, paid to Winnings once all its matches finish'
-            + (f' (at most {_m(r.max_refund)})' if r.max_refund is not None else '') + '. Bonus-wallet tickets don’t count.')
+            f'odds ÷ {_n(r.divisor)} ÷ the lost match’s odds, paid to the wallet once all its matches finish'
+            + (f' (at most {_m(r.max_refund)})' if r.max_refund is not None else '') + '. Free-bet tickets don’t count.')
 
 
 def cashback_rule() -> str:
@@ -296,7 +296,7 @@ def cashback_rule() -> str:
         f'lose {_m(t.min_loss)}+' + (f' with {t.min_tickets}+ tickets' if t.min_tickets else '')
         + (f' on {t.min_active_days}+ days' if t.min_active_days else '') + f' → {_n(t.percent)}% back'
         + (f' (max {_m(t.max_amount)})' if t.max_amount is not None else '') for t in tiers
-    ) + '. Paid to Winnings; real-money play only.'
+    ) + '. Paid to the wallet; real-money play only.'
 
 
 def placeholder_values() -> _Values:
@@ -317,16 +317,18 @@ def placeholder_values() -> _Values:
         site=site.site_name or 'BetBlits',
         site_url=site_url('/') or 'betblits.com/',
         min_stake=_m(rules.min_stake), max_stake=_m(rules.max_stake), max_selections=str(rules.max_selections),
-        deposit_min_odds=_n(rules.deposit_min_odds), bonus_min_odds=_n(rules.bonus_min_odds),
-        bonus_rules=(f'Bonus money is for sports only: a multiple of at least {rules.bonus_min_legs} selections, each at '
-                     f'least {_n(rules.bonus_min_leg_odds)}. Win {rules.bonus_wins_to_convert} bonus tickets in a row and the '
-                     f'bonus moves to Winnings (up to {_m(rules.bonus_max_conversion)}). Unused bonus expires after '
-                     f'{rules.bonus_expiry_hours} hours.'),
-        withdrawal_fee=f'{_n(wd.fee_percent)}%', deposit_withdrawal_fee=f'{_n(wd.deposit_fee_percent)}%',
+        deposit_min_odds=_n(rules.deposit_min_odds), bonus_min_odds=_n(rules.deposit_min_odds),
+        bonus_rules=('Deposit promotions give free bets. Pick "Free bet" on the bet slip or in Aviator: its value is the '
+                     'stake, a win pays the winnings only (up to the promotion’s max win) into your one wallet, and a voided '
+                     'ticket gives it back. Free bets expire.'),
+        withdrawal_fee='no fee', deposit_withdrawal_fee='no fee',
         min_withdrawal=_m(wd.min_amount), max_withdrawal=_m(wd.max_amount), daily_withdrawal_max=_m(wd.daily_max),
         deposit_methods=', '.join(methods) or 'the methods shown on the Deposit page',
-        deposit_bonuses='; '.join(f'{t.name}: {_n(t.percent)}% from {_m(t.min_deposit)}'
-                                  + (f' (max {_m(t.max_bonus)})' if t.max_bonus else '') for t in bonuses)
+        deposit_bonuses='; '.join(
+            (f'{t.name}: {t.freebet_count} × {_m(t.freebet_amount)} free bets from {_m(t.min_deposit)}'
+             + (f' (win up to {_m(t.freebet_max_win)} each)' if t.freebet_max_win else '')) if t.reward == 'freebet'
+            else (f'{t.name}: {_n(t.percent)}% cash from {_m(t.min_deposit)}' + (f' (max {_m(t.max_bonus)})' if t.max_bonus else ''))
+            for t in bonuses)
         or 'no deposit bonus at the moment',
         promotions='; '.join(offers) or 'no other promotions at the moment',
         refund_rule=refund_rule(), cashback_rule=cashback_rule(),

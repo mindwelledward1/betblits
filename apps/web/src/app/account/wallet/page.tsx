@@ -5,8 +5,8 @@ import { FaDownload, FaWallet } from 'react-icons/fa';
 import { Card, CardContent, CardHeader, CardTitle } from '@slyk/ui/components/card';
 import { Badge } from '@slyk/ui/components/badge';
 import { useApi } from '@/lib/use-api';
-import { BonusProfitCard } from '@/components/bonus-profit-card';
-import { useWallets, WALLET_HINT, WALLET_IDS, WALLET_LABEL, type WalletsResponse } from '@/lib/wallets';
+import { useFreeBets } from '@/lib/free-bets';
+import { useWallets, type WalletsResponse } from '@/lib/wallets';
 import { WithdrawPanel } from '@/components/withdraw-panel';
 import { DepositBonuses } from '@/components/deposit-bonuses';
 import { DepositModal } from '@/components/deposit-modal';
@@ -36,7 +36,9 @@ const KIND_LABEL: Record<string, string> = {
   migration: 'Wallet split',
   bonus_conversion: 'Bonus unlocked',
   bonus_profit: 'Aviator bonus profit claimed',
-  bonus_forfeit: 'Bonus over the limit (forfeited)',
+  bonus_forfeit: 'Bonus removed',
+  freebet_win: 'Free bet win',
+  wallet_merge: 'Moved to your wallet',
   bet_stake: 'Sports bet',
   bet_payout: 'Sports win',
   casino_debit: 'Aviator bet',
@@ -47,7 +49,7 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 function kindVariant(kind: string): 'default' | 'secondary' | 'destructive' | 'outline' {
-  if (['deposit', 'bet_payout', 'casino_credit', 'bonus', 'affiliate'].includes(kind)) return 'default';
+  if (['deposit', 'bet_payout', 'casino_credit', 'bonus', 'affiliate', 'freebet_win'].includes(kind)) return 'default';
   // Only money leaving to the player is shown like a withdrawal; bets are neutral.
   if (['withdrawal', 'withdrawal_hold', 'withdrawal_fee', 'deposit_refund'].includes(kind)) return 'destructive';
   if (['bet_stake', 'casino_debit'].includes(kind)) return 'outline';
@@ -104,39 +106,13 @@ export default function WalletPage() {
               {balance} <span className="text-base font-normal text-white/60">{currency}</span>
             </p>
           )}
-          {wallet?.wallets && (
-            <div className="mt-4 grid gap-2 sm:grid-cols-3">
-              {WALLET_IDS.map((id) => (
-                <div key={id} className={`rounded-xl px-3 py-2.5 ${id === 'winnings' ? 'bg-white/20 ring-1 ring-gold/60' : 'bg-white/10'}`}>
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-white/70">{WALLET_LABEL[id]}</p>
-                  <p className="text-xl font-extrabold tabular-nums text-white">{wallet.wallets[id].balance}</p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-white/70">
-                    {WALLET_HINT[id]}
-                    {id === 'deposit' && <>
-                      {wallet.deposit_withdrawal_fee_percent && <> ({Number(wallet.deposit_withdrawal_fee_percent)}% fee.)</>}
-                      {' '}Bets need odds of {wallet.wallets[id].min_odds}+.
-                    </>}
-                    {id === 'winnings' && <> ({Number(wallet.withdrawal_fee_percent)}% fee.)</>}
-                    {id === 'bonus' && wallet.bonus_rules && <>
-                      {' '}Stake it all on one {wallet.bonus_rules.min_legs}+ selection multiple at {wallet.bonus_rules.min_leg_odds}+ each.
-                      Win {wallet.bonus_rules.wins_needed} in a row to move up to ${Number(wallet.bonus_rules.max_conversion).toFixed(0)} to
-                      Winnings — <b>{wallet.bonus_rules.wins} of {wallet.bonus_rules.wins_needed}</b> so far.
-                    </>}
-                    {id === 'bonus' && wallet.wallets.bonus.expires_at && (
-                      <span className="mt-1 block font-semibold text-gold">
-                        Expires {new Date(wallet.wallets.bonus.expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} if unused — bet it to keep it.
-                      </span>
-                    )}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
+          <p className="mt-2 text-[12px] leading-snug text-white/70">
+            One wallet for everything: deposits, winnings and promotions. Withdraw with no fee.
+            {wallet?.wallets?.deposit && <> Bets need odds of {wallet.wallets.deposit.min_odds}+.</>}
+          </p>
+          <MyFreeBets />
         </div>
         <CardContent className="pt-6">
-          <div className="mb-4">
-            <BonusProfitCard status={wallet?.bonus_rules?.aviator} onClaimed={() => { refetchWallet(); refetchLedger(); }} />
-          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <p className="text-sm font-medium">Deposit</p>
@@ -195,11 +171,10 @@ export default function WalletPage() {
             </p>
           ) : (
             <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="w-full min-w-[460px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted-foreground">
                   <th className="px-4 py-2">Type</th>
-                  <th className="px-4 py-2">Wallet</th>
                   <th className="px-4 py-2">Amount</th>
                   <th className="px-4 py-2">Reference</th>
                   <th className="px-4 py-2">Date</th>
@@ -212,7 +187,6 @@ export default function WalletPage() {
                       <Badge variant={kindVariant(e.kind)}>{KIND_LABEL[e.kind] ?? e.kind}</Badge>
                       {e.transaction_ref && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">{e.transaction_ref}</span>}
                     </td>
-                    <td className="px-4 py-2 text-muted-foreground">{e.bucket ? WALLET_LABEL[e.bucket] : '—'}</td>
                     <td className={`px-4 py-2 font-mono ${parseFloat(e.amount) >= 0 ? 'text-win' : 'text-down'}`}>
                       {parseFloat(e.amount) >= 0 ? '+' : ''}{e.amount}
                     </td>
@@ -234,6 +208,29 @@ export default function WalletPage() {
         initialAmount={depositAmount}
         onClose={() => { setDepositOpen(false); setDepositAmount(undefined); refetchWallet(); refetchLedger(); }}
       />
+    </div>
+  );
+}
+
+/** The player's free bets (from deposit promotions): choose one on the bet slip or in Aviator. */
+function MyFreeBets() {
+  const { freeBets } = useFreeBets();
+  if (freeBets.length === 0) return null;
+  return (
+    <div className="mt-4 rounded-xl bg-white/10 px-3 py-2.5">
+      <p className="text-[11px] font-bold uppercase tracking-wide text-white/70">Your free bets</p>
+      <ul className="mt-1.5 space-y-1">
+        {freeBets.map((fb) => (
+          <li key={fb.id} className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px] text-white">
+            <span className="font-extrabold">${Number(fb.amount).toFixed(2)} free bet</span>
+            <span className="text-[11px] text-white/75">
+              {Number(fb.max_win) > 0 ? `Win up to $${Number(fb.max_win).toFixed(2)} · ` : ''}odds {Number(fb.min_odds).toFixed(2)}+ ·
+              {' '}until {new Date(fb.expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-[11px] text-white/70">Pick one on the bet slip or in Aviator. A win pays the winnings into your wallet.</p>
     </div>
   );
 }

@@ -56,7 +56,11 @@ export interface JetBet {
   is_bonus?: boolean;
 }
 
-export interface FreeBet { id: number; amount: string; expires_at: string }
+export interface FreeBet {
+  id: number; amount: string; expires_at: string;
+  /** A deposit-promotion free bet (sent as promo_free_bet_id); win capped at max_win (0 = no cap). */
+  promo?: boolean; max_win?: string;
+}
 export interface FreeSpinOffer { grant: number | null; count: number; amount: string; expires_at: string; message: string }
 
 /** Aviator bonus bets: the fixed stake, the profit waiting to be claimed, and
@@ -262,9 +266,11 @@ export function useJet() {
 
   return {
     state, error, now, reload: load,
-    placeBet: (slot: number, stake: string, autoCashout: string | null, freeBetId?: number, wallet?: WalletId | 'auto' | null) =>
+    placeBet: (slot: number, stake: string, autoCashout: string | null, freeBetId?: number, wallet?: WalletId | 'auto' | null,
+      promo = false) =>
       act('/jet/bets/', {
-        slot, stake, wallet, ...(autoCashout ? { auto_cashout: autoCashout } : {}), ...(freeBetId ? { free_bet_id: freeBetId } : {}),
+        slot, stake, wallet, ...(autoCashout ? { auto_cashout: autoCashout } : {}),
+        ...(freeBetId ? (promo ? { promo_free_bet_id: freeBetId } : { free_bet_id: freeBetId }) : {}),
       }),
     cancelBet: (id: number) => act(`/jet/bets/${id}/cancel/`),
     cashOut: (id: number) => act(`/jet/bets/${id}/cashout/`),

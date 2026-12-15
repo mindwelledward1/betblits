@@ -75,27 +75,31 @@ function MobileAccountBar({ wallet, unreadCount, onDeposit }: { wallet: Wallet |
     <div className="flex min-w-0 items-center gap-1 lg:hidden">
       <button
         onClick={onDeposit}
-        className="flex h-9 shrink-0 items-center rounded-xl border-2 border-foreground px-2.5 text-[13px] font-extrabold text-foreground transition-colors active:bg-muted min-[400px]:px-3"
+        aria-label="Deposit"
+        className="flex h-9 shrink-0 items-center rounded-xl border-2 border-foreground px-2 text-[13px] font-extrabold text-foreground transition-colors active:bg-muted min-[400px]:px-3"
       >
-        Deposit
+        {/* The narrowest phones get a "+" so the balance always has room. */}
+        <span className="max-[379px]:hidden">Deposit</span>
+        <span aria-hidden className="text-[18px] leading-none min-[380px]:hidden">+</span>
       </button>
+      {/* The balance never shrinks: the icons beside it give way first. */}
       <Link
         href="/account/wallet"
         aria-label="Balance"
-        className="flex h-9 min-w-0 items-center rounded-xl bg-win px-2.5 text-[13px] font-extrabold tabular-nums text-win-foreground"
+        className="flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl bg-win px-2.5 text-[13px] font-extrabold tabular-nums text-win-foreground"
       >
-        <span className="truncate">{shortBalance(wallet)}</span>
+        {shortBalance(wallet)}
       </Link>
       {support ? (
-        <a href={support} target="_blank" rel="noopener noreferrer" aria-label="Support" className={`${smallIcon} max-[369px]:hidden`}>
+        <a href={support} target="_blank" rel="noopener noreferrer" aria-label="Support" className={`${smallIcon} max-[409px]:hidden`}>
           <BsHeadset size={19} />
         </a>
       ) : (
-        <Link href="/livechat" aria-label="Support" className={`${smallIcon} max-[369px]:hidden`}>
+        <Link href="/livechat" aria-label="Support" className={`${smallIcon} max-[409px]:hidden`}>
           <BsHeadset size={19} />
         </Link>
       )}
-      <Link href="/account/notifications" aria-label="Messages" className={`${smallIcon} max-[339px]:hidden`}>
+      <Link href="/account/notifications" aria-label="Messages" className={`${smallIcon} max-[369px]:hidden`}>
         <BsEnvelope size={19} />
         {unreadCount > 0 && <span className="absolute right-0.5 top-1 h-2.5 w-2.5 rounded-full border-2 border-sidebar bg-live" />}
       </Link>
@@ -167,9 +171,7 @@ function WalletControl({ wallet, onDeposit }: { wallet: Wallet | null; onDeposit
     <div className="flex h-10 min-w-0 items-stretch overflow-hidden rounded-xl border border-border bg-background/60">
       <Link
         href="/account/wallet"
-        title={wallet?.wallets
-          ? `Deposit ${wallet.wallets.deposit.balance} · Bonus ${wallet.wallets.bonus.balance} · Winnings ${wallet.wallets.winnings.balance}`
-          : 'Wallet'}
+        title="Your wallet"
         className="flex min-w-0 items-center gap-2 px-2.5 transition-colors hover:bg-muted sm:px-3"
       >
         <FaWallet size={13} className="hidden shrink-0 text-secondary sm:block" />
@@ -252,16 +254,6 @@ function UserMenu({ username, unreadCount, onLogout, onDeposit, wallet }: {
                   Deposit
                 </button>
               </div>
-              {wallet?.wallets && (
-                <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-[10.5px]">
-                  {(['deposit', 'bonus', 'winnings'] as const).map((k) => (
-                    <div key={k} className="rounded-lg bg-white/10 px-2 py-1.5">
-                      <p className="font-semibold capitalize text-white/70">{k}</p>
-                      <p className="font-extrabold tabular-nums">{formatBalance(wallet.wallets![k].balance)}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
             <nav className="p-1.5 text-sm">
               <button onClick={() => { close(); setSearchOpen(true); }} className={`${menuRow} sm:hidden`}>
@@ -374,7 +366,7 @@ export function SiteHeader() {
           <div className={onAuthPage ? '' : 'lg:hidden'}>
             {/* The wordmark shows on every screen (a little smaller on the narrowest
                 phones); search lives in the bottom bar on phones, leaving room for it. */}
-            <Logo imgClassName="h-8 max-[389px]:h-6 sm:h-10" />
+            <Logo imgClassName="h-8 max-w-[96px] object-contain object-left max-[389px]:h-6 max-[389px]:max-w-[72px] sm:h-10 sm:max-w-none" />
           </div>
 
           <SearchTrigger />

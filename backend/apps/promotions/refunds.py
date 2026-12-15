@@ -25,7 +25,7 @@ def amount_for(slip, settings=None) -> Optional[Decimal]:
 
     from .models import LossRefundSettings
     cfg = settings or LossRefundSettings.load()
-    if not cfg.enabled or slip.status != BetSlip.Status.LOST or not slip.player_id or slip.wallet == 'bonus':
+    if not cfg.enabled or slip.status != BetSlip.Status.LOST or not slip.player_id or slip.wallet == 'bonus' or slip.free_bet_id:
         return None
     if Decimal(slip.combined_odds) <= cfg.min_odds or cfg.divisor <= 0:
         return None

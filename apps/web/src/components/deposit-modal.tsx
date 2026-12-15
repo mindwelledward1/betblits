@@ -332,7 +332,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
       v: bonusAmount > 0 ? `+$${bonusAmount.toFixed(2)} (${depositPromo!.name})` : 'None',
       accent: bonusAmount > 0,
     },
-    ...(promo ? [{ k: 'Promo code', v: `+$${promoBonus.toFixed(2)} (${promo.code}) → Bonus wallet`, accent: true }]
+    ...(promo ? [{ k: 'Promo code', v: `+$${promoBonus.toFixed(2)} (${promo.code}) → your wallet`, accent: true }]
       : auto.tier ? [{ k: 'Deposit bonus', v: `+$${auto.bonus.toFixed(2)} (${Number(auto.tier.percent)}%, automatic)`, accent: true }] : []),
     { k: 'Fee', v: 'Free', win: true },
   ];
@@ -447,7 +447,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
         {promoError && <p className="mt-1.5 text-[12.5px] font-semibold text-live">{promoError}</p>}
         {promo && (
           <p className="mt-1.5 text-[12.5px] font-semibold text-gold">
-            {promo.name}{promo.bonus != null ? ` — +$${promoBonus.toFixed(2)} into your Bonus wallet` : ''} (replaces the automatic deposit bonus).
+            {promo.name}{promo.bonus != null ? ` — +$${promoBonus.toFixed(2)} into your wallet` : ''} (replaces the automatic deposit bonus).
           </p>
         )}
       </div>

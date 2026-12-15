@@ -85,7 +85,7 @@ export default function PlayerDetailPage({ params }: PageProps) {
   const [showSuspendForm, setShowSuspendForm] = useState(false);
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
-  const [adjustWallet, setAdjustWallet] = useState<WalletId | ''>('');
+  const [adjustWallet, setAdjustWallet] = useState<WalletId | ''>('deposit');   // one wallet
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -155,18 +155,8 @@ export default function PlayerDetailPage({ params }: PageProps) {
       <div className="grid gap-4 sm:grid-cols-3">
         <Card className="overflow-hidden rounded-2xl border-border/70">
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Balance (all wallets)</p>
+            <p className="text-xs text-muted-foreground">Wallet</p>
             <p className="text-xl font-bold">{player.balance} {player.currency}</p>
-            {player.wallets && (
-              <dl className="mt-2 grid grid-cols-3 gap-1 text-xs">
-                {WALLETS.map((w) => (
-                  <div key={w}>
-                    <dt className="text-muted-foreground">{WALLET_LABEL[w]}</dt>
-                    <dd className={`font-semibold tabular-nums ${w === 'winnings' ? 'text-win' : ''}`}>{player.wallets![w]}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
           </CardContent>
         </Card>
         <Card className="overflow-hidden rounded-2xl border-border/70">
@@ -241,15 +231,7 @@ export default function PlayerDetailPage({ params }: PageProps) {
         <CardHeader><CardTitle className="text-base">Adjust balance</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={handleAdjustBalance} className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1 sm:col-span-3">
-              <label className="text-sm font-medium">Wallet</label>
-              <select value={adjustWallet} onChange={(e) => setAdjustWallet(e.target.value as WalletId)} required
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary">
-                <option value="" disabled>Choose which wallet to adjust…</option>
-                {WALLETS.map((w) => <option key={w} value={w}>{WALLET_LABEL[w]} ({player.wallets?.[w] ?? '0.00'})</option>)}
-              </select>
-              <p className="text-xs text-muted-foreground">Only Winnings can be withdrawn — credit Bonus for goodwill money that should be played, not cashed out.</p>
-            </div>
+            <p className="text-xs text-muted-foreground sm:col-span-3">Players have one wallet: the adjustment goes into it.</p>
             <div className="space-y-1">
               <label className="text-sm font-medium">Amount</label>
               <input

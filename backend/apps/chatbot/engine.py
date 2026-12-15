@@ -1238,12 +1238,7 @@ class Conversation(MenuMixin, SignInMixin):
 
     def _auto_wallet(self, stake: Decimal) -> str:
         from apps.wallet import services as wallet_services
-        b = wallet_services.get_balances(self.link.player_id)
-        if b.get('deposit', 0) >= stake:
-            return 'deposit'
-        if b.get('winnings', 0) >= stake:
-            return 'winnings'
-        return 'deposit'
+        return wallet_services.betting_bucket()   # one wallet
 
     def cancel(self) -> list[dict]:
         if self.state.pop('action', None):
@@ -1347,9 +1342,12 @@ class Conversation(MenuMixin, SignInMixin):
         if r := self._need_link():
             return r
         from apps.wallet import services as wallet_services
-        b = wallet_services.get_balances(self.link.player_id)
-        return [_reply(f'💰 Deposit {_money(b.get("deposit", 0))}\n🏆 Winnings {_money(b.get("winnings", 0))}\n'
-                       f'🎁 Bonus {_money(b.get("bonus", 0))}', 'GAMES', 'TICKETS')]
+        from apps.promotions import free_bets
+        bal = wallet_services.get_balance(self.link.player_id)
+        fbs = list(free_bets.available(self.link.player_id))
+        extra = (f'\n🎟️ {len(fbs)} free bet{"" if len(fbs) == 1 else "s"} ({", ".join(_money(f.amount) for f in fbs[:5])})'
+                 if fbs else '')
+        return [_reply(f'💰 Wallet {_money(bal)}{extra}', 'GAMES', 'TICKETS')]
 
     def tickets(self) -> list[dict]:
         if r := self._need_link():

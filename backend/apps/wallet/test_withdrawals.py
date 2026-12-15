@@ -46,7 +46,7 @@ class WithdrawalTests(TestCase):
     def test_request_holds_then_paid_counts_as_withdrawal(self):
         res = self.ask('50')
         self.assertEqual(res.status_code, 201, res.content)
-        self.assertEqual((res.json()['balance'], res.json()['wallets']['winnings']['balance']), ('350.00', '150.00'))
+        self.assertEqual((res.json()['balance'], res.json()['wallets']['deposit']['balance']), ('350.00', '350.00'))
         rid = res.json()['withdrawal']['id']
         self.assertEqual(res.json()['withdrawal']['account_number'], '••4567')
         self.assertEqual(self.kpis()['withdrawals'], '0.00')  # held, not yet paid
@@ -156,35 +156,37 @@ class PlayThroughTests(TestCase):
         self.player.kyc_status = self.player.Kyc.VERIFIED
         self.player.save(update_fields=['kyc_status'])
         wallet = services.ensure_wallet(self.player.id)
-        # What the split migration leaves behind: a legacy deposit, now Winnings.
+        # A deposit not yet bet, in the one wallet.
         LedgerEntry.objects.create(wallet=wallet, idempotency_key='dep:qf', amount=D('100'), kind='deposit',
-                                   bucket='winnings', legacy=True)
+                                   bucket='deposit', legacy=True)
         reconcile_wallet_ledger()
 
-    def ask(self):
-        return withdrawals.request(wallet='winnings', player=self.player, amount='50', **{k: v for k, v in ECOCASH.items()})
+    def ask(self, amount='50'):
+        return withdrawals.request(player=self.player, amount=amount, **{k: v for k, v in ECOCASH.items()})
 
     def test_must_bet_pre_split_deposits_once(self):
         with self.assertRaisesMessage(withdrawals.WithdrawalError, 'bet $100.00 more'):
             self.ask()
         services.debit(player_id=self.player.id, amount=D('60'), kind='casino_debit', bucket='winnings', idempotency_key='qf:s1')
         services.credit(player_id=self.player.id, amount=D('60'), kind='casino_credit', bucket='winnings', idempotency_key='qf:w1')
+        self.assertEqual(withdrawals.withdrawable(self.player.id), D('60.00'))     # 40 still to bet
         with self.assertRaisesMessage(withdrawals.WithdrawalError, 'bet $40.00 more'):
-            self.ask()
+            self.ask('70')
         services.debit(player_id=self.player.id, amount=D('40'), kind='bet_stake', bucket='winnings', idempotency_key='qf:s2')
         services.credit(player_id=self.player.id, amount=D('40'), kind='bet_payout', bucket='winnings', idempotency_key='qf:w2')
-        self.assertEqual(self.ask().status, 'requested')
+        self.assertEqual(self.ask('100').status, 'requested')
 
     def test_rule_can_be_changed_or_switched_off(self):
         WithdrawalSettings.objects.update_or_create(pk=1, defaults={'min_turnover_percent': 0})
         self.assertEqual(self.ask().status, 'requested')
 
-    def test_new_deposits_are_not_counted(self):
+    def test_new_deposits_count_too(self):
+        # One wallet: every deposit must be bet before it can be withdrawn.
         other = account_services.create_player(username='newcomer')
         other.kyc_status = other.Kyc.VERIFIED
         other.save(update_fields=['kyc_status'])
         services.deposit(player_id=other.id, amount=D('100'), idempotency_key='dep:new')
-        self.assertEqual(withdrawals.turnover_left(other.id), D('0'))
+        self.assertEqual((withdrawals.turnover_left(other.id), withdrawals.withdrawable(other.id)), (D('100.00'), D('0')))
 
 
 class AdminLedgerListTests(TestCase):

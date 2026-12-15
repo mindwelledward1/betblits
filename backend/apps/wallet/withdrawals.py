@@ -1,11 +1,8 @@
 """Player withdrawals: requested by the player, paid by staff.
 
-The player chooses where the money comes from: the Winnings wallet
-(WithdrawalSettings.fee_percent, 5% by default) or the Deposit wallet
-(deposit_fee_percent, 50%). Bonus money never can — a request naming it is
-refused and flagged (WalletViolation). The fee is fixed on the request,
-shown before the player confirms, and posted as its own `withdrawal_fee`
-ledger entry on the same wallet when the payout is made.
+Every player has one wallet; withdrawals come out of it with no fee, once
+the player has bet min_turnover_percent of what they deposited (an admin
+setting; 0 turns it off). Requests made before this keep the fee fixed on them.
 
 Payouts aren't automatic. When a player asks, the amount is held off their
 balance (`withdrawal_hold`) so it can't be bet or asked for twice. Staff send
@@ -26,7 +23,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from . import services
-from .models import Bucket, LedgerEntry, PaymentTransaction, WithdrawalRequest, WithdrawalSettings
+from .models import ONE_WALLET, Bucket, LedgerEntry, PaymentTransaction, WithdrawalRequest, WithdrawalSettings
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +49,7 @@ class WalletViolation(WithdrawalError):
         self.wallet = wallet
 
 
-SOURCES = (Bucket.WINNINGS, Bucket.DEPOSIT)
+SOURCES = (ONE_WALLET,)
 
 
 def _notify(player_id: int, title: str, body: str) -> None:
@@ -70,25 +67,25 @@ def _money(value) -> Decimal:
     return amount
 
 
-def withdrawable(player_id: int, wallet: str = Bucket.WINNINGS) -> Decimal:
-    """What can be withdrawn from this wallet (Winnings or Deposit)."""
-    return services.get_balances(player_id)[wallet]
+def withdrawable(player_id: int, wallet: str = ONE_WALLET, cfg: WithdrawalSettings | None = None) -> Decimal:
+    """What can be withdrawn now: the wallet's balance less the part of
+    recent deposits not yet bet (winnings and played money are free)."""
+    return max(services.get_balance(player_id) - turnover_left(player_id, cfg), Decimal('0'))
 
 
-def fee_percent(wallet: str, cfg: WithdrawalSettings | None = None) -> Decimal:
-    cfg = cfg or WithdrawalSettings.load()
-    return cfg.deposit_fee_percent if wallet == Bucket.DEPOSIT else cfg.fee_percent
+def fee_percent(wallet: str = ONE_WALLET, cfg: WithdrawalSettings | None = None) -> Decimal:
+    """No withdrawal fee: the player is sent everything they ask for."""
+    return Decimal('0')
 
 
-def fee_for(amount: Decimal, cfg: WithdrawalSettings | None = None, wallet: str = Bucket.WINNINGS) -> Decimal:
+def fee_for(amount: Decimal, cfg: WithdrawalSettings | None = None, wallet: str = ONE_WALLET) -> Decimal:
     return (amount * fee_percent(wallet, cfg) / Decimal('100')).quantize(Decimal('0.01'))
 
 
-def quote(amount, wallet: str, cfg: WithdrawalSettings | None = None) -> dict:
+def quote(amount, wallet: str = ONE_WALLET, cfg: WithdrawalSettings | None = None) -> dict:
     """The amount, fee and what the player is sent — shown before they confirm."""
     amount = _money(amount)
-    if wallet not in SOURCES:
-        raise WithdrawalError('Choose the wallet to withdraw from: Winnings or Deposit.')
+    wallet = ONE_WALLET
     fee = fee_for(amount, cfg, wallet)
     return {'wallet': wallet, 'amount': f'{amount:.2f}', 'fee_percent': f'{fee_percent(wallet, cfg):.2f}',
             'fee': f'{fee:.2f}', 'payout_amount': f'{amount - fee:.2f}'}
@@ -96,15 +93,15 @@ def quote(amount, wallet: str, cfg: WithdrawalSettings | None = None) -> dict:
 
 def turnover_left(player_id: int, cfg: WithdrawalSettings | None = None) -> Decimal:
     """How much more the player must bet before withdrawing: total stakes must
-    reach min_turnover_percent of their deposits from before the three-wallet
-    split (0 when met or the rule is off). That money was moved into Winnings,
-    so this keeps it from being withdrawn unplayed; newer deposits sit in the
-    Deposit wallet, which can't be withdrawn at all."""
+    reach min_turnover_percent of everything they deposited (0 when met or the
+    rule is off), so money can't be paid in and straight back out unplayed."""
     cfg = cfg or WithdrawalSettings.load()
     if not cfg.min_turnover_percent:
         return Decimal('0')
+    # Deposits, and cash promotions paid into the one wallet, must be played.
+    from django.db.models import Q
     deposits = LedgerEntry.objects.filter(
-        wallet__player_id=player_id, kind='deposit', legacy=True,
+        Q(kind='deposit') | Q(kind='bonus', bucket=ONE_WALLET, amount__gt=0), wallet__player_id=player_id,
     ).aggregate(t=Sum('amount'))['t'] or Decimal('0')
     if deposits <= 0:
         return Decimal('0')
@@ -128,12 +125,9 @@ def requested_today(player_id: int, now=None) -> Decimal:
 @transaction.atomic
 def request(*, player, amount, method: str, account_number: str = '', account_name: str = '',
             bank_name: str = '', now=None, wallet: str | None = None) -> WithdrawalRequest:
-    """Ask to be paid out of the wallet the player chose (Winnings or Deposit).
-    Raises WithdrawalError (WalletViolation for Bonus)."""
-    if wallet == Bucket.BONUS:
-        raise WalletViolation(str(wallet))
-    if wallet not in SOURCES:
-        raise WithdrawalError('Choose the wallet to withdraw from: Winnings or Deposit.')
+    """Ask to be paid out of the wallet. Raises WithdrawalError. (`wallet` is
+    ignored: there is one wallet.)"""
+    wallet = ONE_WALLET
     now = now or timezone.now()
     # AML/KYC: nothing leaves the platform until identity is verified. (Self-
     # exclusion deliberately doesn't block withdrawals — players can always
@@ -153,15 +147,15 @@ def request(*, player, amount, method: str, account_number: str = '', account_na
     if cfg.daily_max and requested_today(player.id, now) + amount > cfg.daily_max:
         left = max(cfg.daily_max - requested_today(player.id, now), Decimal('0'))
         raise WithdrawalError(f'You can withdraw up to ${cfg.daily_max:.2f} a day — ${left:.2f} left today.')
-    available = withdrawable(player.id, wallet)
+    available = withdrawable(player.id, cfg=cfg)
     if amount > available:
-        raise WithdrawalError(
-            f'Your {Bucket(wallet).label} wallet has ${available:.2f}.', withdrawable=available, code=402)
-    left = turnover_left(player.id, cfg) if wallet == Bucket.WINNINGS else Decimal('0')
-    if left > 0:
-        raise WithdrawalError(
-            f'Withdrawals open once you’ve played your deposits — bet ${left:.2f} more first '
-            f'(sports or Aviator).', code=403)
+        balance = services.get_balance(player.id)
+        if amount <= balance:
+            raise WithdrawalError(
+                f'You can withdraw ${available:.2f} now. Deposits must be bet before they can be withdrawn — '
+                f'bet ${turnover_left(player.id, cfg):.2f} more (sports or Aviator) to unlock the rest.',
+                withdrawable=available, code=403)
+        raise WithdrawalError(f'Your wallet has ${balance:.2f}.', withdrawable=available, code=402)
 
     if method not in WithdrawalRequest.Method.values:
         raise WithdrawalError('Choose where to send the money: EcoCash, OneMoney, InnBucks or bank.')
@@ -192,9 +186,8 @@ def request(*, player, amount, method: str, account_number: str = '', account_na
     except Exception:  # noqa: BLE001 — never block a player's withdrawal over the agent's commission
         logger.exception('deposit commission claw-back failed for player %s', req.player_id)
     _notify(player.id, 'Withdrawal requested',
-            f'We’ve received your request for ${amount:.2f} from your {Bucket(wallet).label} wallet to '
-            f'{req.get_method_display()}. You’ll be sent ${req.payout_amount:.2f} after the ${fee:.2f} '
-            f'({fee_percent(wallet, cfg):.0f}%) withdrawal fee, and notified as soon as it’s sent.')
+            f'We’ve received your request for ${amount:.2f} to '
+            f'{req.get_method_display()}. You’ll be sent ${req.payout_amount:.2f} and notified as soon as it’s sent.')
     return req
 
 
@@ -289,7 +282,7 @@ def reject(req_id: int, *, note: str, by: str = '', now=None) -> WithdrawalReque
     req.save(update_fields=['status', 'note', 'decided_by', 'decided_at'])
     _notify(req.player_id, 'Withdrawal not sent',
             f'Your ${req.amount:.2f} withdrawal was declined and the money is back in your '
-            f'{Bucket(req.wallet).label} wallet. Reason: {note}')
+            f'wallet. Reason: {note}')
     return req
 
 

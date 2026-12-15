@@ -1,10 +1,9 @@
 """What the business owes right now: players, agents (affiliates) and revenue-share
 partners. Read-only, from the same balances the rest of the admin uses.
 
-* Players: Winnings and Deposit balances (withdrawable; Deposit at its higher
-  fee), plus withdrawals requested but not yet sent (the money already left the
-  wallets). Bonus money and unclaimed Aviator bonus profit are shown apart:
-  they're promotional, not cash owed, until a player turns them into Winnings.
+* Players: the one wallet's balance (Deposit; Winnings and Bonus only hold
+  history from before the merge and are 0), plus withdrawals requested but not
+  yet sent (the money already left the wallets). There is no withdrawal fee.
 * Agents: approved commissions not yet paid out (available + locked until month
   end) and payouts requested but not sent. Commissions waiting for approval are
   shown apart. Agents' money already moved to their Winnings wallet is counted
@@ -27,7 +26,7 @@ def _q(v) -> Decimal:
 
 
 def players() -> dict:
-    from apps.wallet.models import BonusRollover, Wallet, WithdrawalRequest, WithdrawalSettings
+    from apps.wallet.models import BonusRollover, Wallet, WithdrawalRequest
     w = Wallet.objects.aggregate(
         winnings=Sum('winnings_balance'), deposit=Sum('deposit_balance'), bonus=Sum('bonus_balance'),
         with_cash=Count('pk', filter=Q(winnings_balance__gt=0) | Q(deposit_balance__gt=0)),
@@ -37,7 +36,7 @@ def players() -> dict:
     winnings, deposit = _q(w['winnings']), _q(w['deposit'])
     to_send = _q(waiting['amount']) - _q(waiting['fee'])
     people = _owed_wallets().count()
-    deposit_fee = WithdrawalSettings.load().deposit_fee_percent
+    deposit_fee = Decimal('0')                       # no withdrawal fee any more
     return {
         'total': str(winnings + deposit + to_send),
         'winnings': str(winnings),

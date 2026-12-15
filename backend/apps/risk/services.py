@@ -26,7 +26,7 @@ from typing import Iterable, Optional
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from . import linking
@@ -416,11 +416,15 @@ def sweep(*, now=None) -> dict:
     cfg = RiskSettings.load()
     found = {'winnings': 0, 'coordinated': 0}
     week = now - timedelta(days=7)
-    rows = (LedgerEntry.objects.filter(created_at__gte=week, bucket='winnings', kind__in=('bet_payout', 'casino_credit'))
+    # Winnings = the profit part of payouts (keyed ':profit'; before the one wallet, whatever
+    # went into Winnings) and free-bet wins.
+    won = (Q(kind__in=('bet_payout', 'casino_credit')) & (Q(bucket='winnings') | Q(idempotency_key__endswith=':profit'))
+           | Q(kind='freebet_win'))
+    rows = (LedgerEntry.objects.filter(won, created_at__gte=week)
             .values('wallet__player_id').annotate(t=Sum('amount')).filter(t__gt=cfg.winnings_7d))
     for r in rows:
         if flag(r['wallet__player_id'], 'high_winnings', Severity.MEDIUM,
-                f'${r["t"]:.2f} of bet winnings credited to Winnings in 7 days.', dedupe=f'week:{now:%G-%V}', data={'total': str(r['t'])}):
+                f'${r["t"]:.2f} of bet winnings in 7 days.', dedupe=f'week:{now:%G-%V}', data={'total': str(r['t'])}):
             found['winnings'] += 1
 
     day = now - timedelta(hours=24)

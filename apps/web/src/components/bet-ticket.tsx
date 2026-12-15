@@ -43,6 +43,7 @@ export interface ApiBet {
   /** Placed while the match was being played. */
   in_play?: boolean;
   wallet?: string;
+  is_free?: boolean;
   cashout?: CashoutOffer | null;
   cashout_paid?: string;
   stake_cashed_out?: string;
@@ -77,6 +78,7 @@ export interface ApiSlip {
   settled_at?: string | null;
   in_play?: boolean;
   wallet?: string;
+  is_free?: boolean;
   legs: ApiSlipLeg[];
   cashout?: CashoutOffer | null;
   cashout_paid?: string;
@@ -118,6 +120,8 @@ export interface Ticket {
   inPlay: boolean;
   /** The wallet the stake came from (deposit, winnings, bonus). */
   wallet: string;
+  /** Placed with a free bet: the stake cost nothing; a win pays the profit only. */
+  isFree?: boolean;
   legs: TicketLeg[];
   /** The cash-out offer as listed (kept fresh by useCashoutOffers). */
   cashout: CashoutOffer | null;
@@ -182,7 +186,7 @@ export function ticketFromBet(b: ApiBet): Ticket {
   return {
     key: `b${b.id}`, kind: 'single', id: b.id, code: b.code ?? null, stake: Number(b.stake), odds: Number(b.odds),
     status: b.status, payout: b.payout == null ? null : Number(b.payout), placedAt: b.placed_at, settledAt: b.settled_at ?? null,
-    bonusPercent: 0, bonus: 0, inPlay: !!b.in_play, wallet: b.wallet ?? '',
+    bonusPercent: 0, bonus: 0, inPlay: !!b.in_play, wallet: b.wallet ?? '', isFree: !!b.is_free,
     legs: [toLeg(b, singleResult(b.status))],
     cashout: b.cashout ?? null, cashoutPaid: Number(b.cashout_paid ?? 0), stakeCashedOut: Number(b.stake_cashed_out ?? 0),
   };
@@ -220,7 +224,7 @@ export function ticketFromSlip(s: ApiSlip): Ticket {
   return {
     key: `s${s.id}`, kind: 'multiple', id: s.id, code: s.code ?? null, stake: Number(s.stake), odds: Number(s.combined_odds),
     status: s.status, payout: s.payout == null ? null : Number(s.payout), placedAt: s.placed_at, settledAt: s.settled_at ?? null,
-    bonusPercent: Number(s.bonus_percent ?? 0), bonus: Number(s.bonus ?? 0), inPlay: !!s.in_play, wallet: s.wallet ?? '',
+    bonusPercent: Number(s.bonus_percent ?? 0), bonus: Number(s.bonus ?? 0), inPlay: !!s.in_play, wallet: s.wallet ?? '', isFree: !!s.is_free,
     legs: byMatch(s.legs),
     cashout: s.cashout ?? null, cashoutPaid: Number(s.cashout_paid ?? 0), stakeCashedOut: Number(s.stake_cashed_out ?? 0),
   };
@@ -434,6 +438,7 @@ export function BetTicket({ ticket, compact = false, offer, onChanged, collapsib
             <p className="flex items-center gap-2 text-[14px] font-extrabold">
               {t.kind === 'single' ? 'Single' : `Combo (${t.legs.length})`}
               {t.inPlay && <LiveBadge />}
+              {t.isFree && <span className="rounded bg-secondary/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-secondary">Free bet</span>}
             </p>
             {agentView && t.wallet === 'bonus' && (
               <p className="mt-0.5 text-[11px] font-bold text-gold">🎁 Bonus wallet: no commission on this ticket</p>

@@ -94,8 +94,7 @@ export default function BulkBonusPage() {
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="What">
               <Select value={form.kind} onChange={set('kind')}>
-                <option value="credit">Give a bonus</option>
-                <option value="debit">Take back bonus</option>
+                <option value="credit">Give a bonus (cash into the wallet)</option>
               </Select>
             </Field>
             <Field label="Who">
@@ -169,7 +168,7 @@ export default function BulkBonusPage() {
                   </div>
                   <div className="flex gap-2">
                     {(g.stalled || g.status === 'failed') && <Btn size="sm" busy={busy === `resume-${g.id}`} onClick={() => act(g, 'resume')}>Resume</Btn>}
-                    {g.can_undo && <Btn size="sm" busy={busy === `undo-${g.id}`} onClick={() => act(g, 'undo')}>Undo</Btn>}
+                    {/* One wallet: bonus money can't be told apart from the player's own, so no undo. */}
                   </div>
                 </li>
               );

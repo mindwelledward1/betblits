@@ -68,9 +68,9 @@ class LinkingTests(Base):
 @override_settings(RISK_ALERT_EMAILS=['fraud@example.com'])
 class SharedNumberTests(Base):
     def test_second_account_on_a_deposit_number_goes_under_review_and_gets_no_bonus(self):
-        DepositBonus.objects.create(name='Double up', min_deposit=D('1'), percent=D('100'))
+        DepositBonus.objects.create(name='Double up', min_deposit=D('1'), percent=D('100'), reward='cash')
         deposit(self.alice, '10', '0771234567', 'R1')
-        self.assertEqual(wallet.get_balances(self.alice.id)['bonus'], D('10.00'))   # first account: fine
+        self.assertEqual(wallet.get_balance(self.alice.id), D('20.00'))   # first account: 10 + 10 bonus
         with self.captureOnCommitCallbacks(execute=True):
             deposit(self.bob, '10', '0771234567', 'R2')
         signal = RiskSignal.objects.get(player_id=self.bob.id)
@@ -113,14 +113,16 @@ class SharedNumberTests(Base):
 
 
 class DetectorTests(Base):
-    def test_tampered_withdrawal_request_suspends(self):
+    def test_an_old_wallet_choice_is_ignored_not_punished(self):
+        # One wallet: an old app still sending wallet=bonus just withdraws from the one wallet.
+        give_winnings(self.alice, '50', 'w')
         api = APIClient()
         api.force_authenticate(self.alice.user)
         res = api.post('/api/wallet/withdraw/', {'amount': '10', 'wallet': 'bonus', 'method': 'ecocash',
                                                  'account_number': '0771234567'}, format='json')
-        self.assertEqual(res.status_code, 403)
-        self.assertTrue(self.refreshed(self.alice).is_suspended)
-        self.assertEqual(RiskSignal.objects.get(player_id=self.alice.id).code, 'wallet_tamper')
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertFalse(self.refreshed(self.alice).is_suspended)
+        self.assertFalse(RiskSignal.objects.filter(player_id=self.alice.id, code='wallet_tamper').exists())
 
     def test_two_medium_signals_reach_review(self):
         wallet.deposit(player_id=self.alice.id, amount=D('500'), idempotency_key='d')
@@ -175,7 +177,7 @@ class SweepTests(Base):
         from apps.sportsbook import services as sb
         from apps.sportsbook.models import Event
         give_winnings(self.alice, '10', 'x')
-        wallet.credit(player_id=self.alice.id, amount=D('1500'), kind='bet_payout', bucket='winnings', idempotency_key='p')
+        wallet.credit(player_id=self.alice.id, amount=D('1500'), kind='bet_payout', idempotency_key='p:profit')
         ev = Event.objects.create(name='C v D', odds=D('6'), odds_draw=D('3'), odds_away=D('2'), is_open=True)
         for p, ref in ((self.alice, 'R1'), (self.bob, 'R2')):
             deposit(p, '50', '0775555555', ref)
@@ -204,7 +206,7 @@ class ReviewTests(Base):
         self.assertEqual(body['case']['action'], 'suspended')
         report = body['report']
         self.assertEqual(report['signals'][0]['code'], 'wallet_tamper')
-        self.assertEqual(report['wallets']['winnings'], '50.00')
+        self.assertEqual(report['wallets']['deposit'], '50.00')        # the one wallet
         self.assertTrue(report['transactions'] and report['withdrawals'])
         listing = self.staff.get('/api/admin/risk/cases/').json()
         self.assertEqual((listing['open'], listing['held_withdrawals']), (1, 1))

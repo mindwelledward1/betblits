@@ -206,44 +206,47 @@ export function FeaturedMatchCard({ ev: snapshot }: { ev: EventItem }) {
   const SportIcon = sport.icon;
 
   return (
-    <div className="flex h-full w-[300px] flex-col rounded-2xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:border-secondary/50 sm:w-[320px]">
-      <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-muted-foreground">
-        {SportIcon && <SportIcon size={15} className="shrink-0 text-foreground" />}
+    <div className="flex h-full w-[260px] flex-col rounded-xl border border-border bg-card px-2.5 py-2 shadow-sm transition-colors hover:border-secondary/50 sm:w-[290px]">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-muted-foreground">
+        {SportIcon && <SportIcon size={12} className="shrink-0 text-foreground" />}
         <span className="min-w-0 truncate">{ev.league?.name || sport.label}</span>
         <span suppressHydrationWarning className="ml-auto shrink-0">
           {isLive(ev) ? <LiveClock ev={ev} /> : ev.starts_at ? `${dayLabel(ev.starts_at)} · ${kickoffTime(ev.starts_at)}` : 'TBC'}
         </span>
       </div>
-      <Link href={`/sportsbook/${ev.id}`} className="mb-3 flex items-center gap-2">
-        <span className="flex min-w-0 flex-1 items-center gap-2">
-          <TeamBadge team={ev.home_team} name={home} size={28} />
-          <span className="truncate text-[15px] font-extrabold">{home}</span>
+      <Link href={`/sportsbook/${ev.id}`} className="mb-2 flex items-center gap-1.5">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <TeamBadge team={ev.home_team} name={home} size={20} />
+          <span className="truncate text-[13.5px] font-extrabold">{home}</span>
           {hasScore(ev) && <span className="font-extrabold tabular-nums text-live">{ev.score_home}</span>}
         </span>
-        <span className="shrink-0 text-[13px] font-semibold text-muted-foreground">vs</span>
-        <span className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
+        <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">vs</span>
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-right">
           {away ? (
             <>
               {hasScore(ev) && <span className="font-extrabold tabular-nums text-live">{ev.score_away}</span>}
-              <span className="truncate text-[15px] font-extrabold">{away}</span>
-              <TeamBadge team={ev.away_team} name={away} size={28} />
+              <span className="truncate text-[13.5px] font-extrabold">{away}</span>
+              <TeamBadge team={ev.away_team} name={away} size={20} />
             </>
           ) : (
             <span className="text-xs text-muted-foreground">—</span>
           )}
         </span>
       </Link>
-      <div className="mt-auto grid grid-cols-3 gap-1.5">
-        <OddsButton eventId={ev.id} eventName={ev.name} selection="home" odds={priced ? ev.odds : null} label="1" move={moves.home ?? homeMove(ev)} disabled={closed} />
-        <OddsButton eventId={ev.id} eventName={ev.name} selection="draw" odds={priced && shape === '1x2' ? ev.odds_draw : null} label="X" move={moves.draw} disabled={closed} />
-        <OddsButton eventId={ev.id} eventName={ev.name} selection="away" odds={priced && shape !== 'single' ? ev.odds_away : null} label="2" move={moves.away} disabled={closed} />
+      <div className="mt-auto flex items-center gap-1.5">
+        <div className="grid flex-1 grid-cols-3 gap-1">
+          <OddsButton eventId={ev.id} eventName={ev.name} selection="home" odds={priced ? ev.odds : null} label="1" move={moves.home ?? homeMove(ev)} disabled={closed} className="!min-h-9" />
+          <OddsButton eventId={ev.id} eventName={ev.name} selection="draw" odds={priced && shape === '1x2' ? ev.odds_draw : null} label="X" move={moves.draw} disabled={closed} className="!min-h-9" />
+          <OddsButton eventId={ev.id} eventName={ev.name} selection="away" odds={priced && shape !== 'single' ? ev.odds_away : null} label="2" move={moves.away} disabled={closed} className="!min-h-9" />
+        </div>
+        <Link
+          href={`/sportsbook/${ev.id}`}
+          aria-label={ev.markets_count ? `${ev.markets_count} more markets` : 'All markets'}
+          className="flex h-9 shrink-0 items-center gap-0.5 rounded-lg px-1 text-[12px] font-extrabold text-secondary"
+        >
+          {ev.markets_count ? `+${ev.markets_count}` : ''}<BsChevronRight size={11} />
+        </Link>
       </div>
-      <Link
-        href={`/sportsbook/${ev.id}`}
-        className="mt-2.5 flex items-center gap-1 text-[14px] font-extrabold text-foreground transition-colors hover:text-secondary"
-      >
-        {ev.markets_count ? `+${ev.markets_count} more markets` : 'All markets'} <BsChevronRight size={12} />
-      </Link>
     </div>
   );
 }

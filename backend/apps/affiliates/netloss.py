@@ -96,13 +96,21 @@ def ledger_money(player_ids: Iterable[int], start: datetime, end: datetime, game
         wanted |= Q(kind='bonus_conversion', bucket=Bucket.WINNINGS)
     elif g['conversions']:
         wanted |= Q(kind=g['conversions'], bucket__in=cash)
+    # One wallet: free-bet winnings (sports tickets vs Aviator by reference) and
+    # cash promotions (counted with sports) are promotion costs.
+    jet_ref = Q(reference__startswith='jet:')
+    if game == 'sports':
+        wanted |= Q(kind='freebet_win') & ~jet_ref
+        wanted |= Q(kind='bonus', bucket=Bucket.DEPOSIT)
+    else:
+        wanted |= Q(kind='freebet_win') & jet_ref
     rows = (LedgerEntry.objects.filter(wallet__player_id__in=ids, created_at__gte=start, created_at__lt=end)
             .filter(wanted).values('wallet__player_id', 'kind').annotate(total=Sum('amount')))
     for row in rows:
         m, total = out[row['wallet__player_id']], row['total'] or ZERO
         if row['kind'] in CASH_STAKES:
             m.stakes += -total
-        elif row['kind'] in ('bonus_conversion', 'bonus_profit'):
+        elif row['kind'] in ('bonus_conversion', 'bonus_profit', 'freebet_win', 'bonus'):
             m.conversions += total
         else:
             m.wins += total
@@ -133,7 +141,7 @@ def open_stakes(player_ids: Iterable[int], at: datetime, game: str = 'sports') -
             out[pid] += stake
         return out
     for model in (Bet, BetSlip):
-        qs = (model.objects.filter(riding, player_id__in=ids, placed_at__lt=at)
+        qs = (model.objects.filter(riding, player_id__in=ids, placed_at__lt=at, free_bet__isnull=True)
               .exclude(wallet='bonus').exclude(status='pending')
               .filter(Q(settled_at__isnull=False) | Q(status__in=('accepting', 'open'))))
         for pid, stake, cashed, cashed_at in qs.values_list('player_id', 'stake', 'stake_cashed_out', 'cashed_out_at'):

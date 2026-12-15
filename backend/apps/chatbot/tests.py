@@ -249,8 +249,9 @@ class BettingTests(_Base):
 
     def test_wallet_choice_and_not_enough_money(self):
         self.say(f'{self.e1.id} 1')
-        self.say('BET 5 WIN')
-        self.assertIn('Not enough money in your winnings wallet', text(self.say('YES')))
+        wallet.debit(player_id=self.player.id, amount=D('98'), kind='adjustment', idempotency_key='drain')
+        self.say('BET 5')
+        self.assertIn('Not enough', text(self.say('YES')))
         self.assertIn('DEP (deposit)', text(self.say('BET 5 CARD')))
 
     def test_self_excluded_players_cannot_bet_or_deposit(self):
@@ -260,7 +261,7 @@ class BettingTests(_Base):
         self.assertIn('self-excluded', text(self.say('DEPOSIT 10')))
 
     def test_balance_book_and_load_a_code(self):
-        self.assertIn('Deposit $100.00', text(self.say('BALANCE')))
+        self.assertIn('Wallet $100.00', text(self.say('BALANCE')))
         self.say(f'{self.e1.id} 1, {self.e2.id} NG')
         out = text(self.say('BOOK'))
         code = out.split('Booking code ')[1].split('.')[0]
@@ -992,16 +993,16 @@ class ChatWithdrawalTests(_Base):
 
     def test_a_withdrawal_with_the_pin_goes_to_the_deposit_number(self):
         info = text(self.say('WITHDRAW'))
-        self.assertIn('$80.00', info)
+        self.assertIn('$80.00', info)                                    # 100 deposited and not bet stays
         self.assertIn('EcoCash ••4567', info)
         quote = text(self.say('WITHDRAW 20'))
-        self.assertIn('You receive: *$19.00*', quote)                    # 5% fee
+        self.assertIn('You receive: *$20.00*', quote)                    # no fee
         self.assertIn('Wrong or missing PIN', text(self.say('CONFIRM')))
         self.assertEqual(self.requests().count(), 0)
         done = text(self.say('CONFIRM 4321'))
         self.assertIn('Withdrawal requested: *$20.00*', done)
         req = self.requests().get()
-        self.assertEqual((req.amount, req.method, req.account_number, req.wallet), (D('20.00'), 'ecocash', '0771234567', 'winnings'))
+        self.assertEqual((req.amount, req.method, req.account_number, req.wallet), (D('20.00'), 'ecocash', '0771234567', 'deposit'))
 
     def test_three_wrong_pins_cancel_it(self):
         self.say('WITHDRAW 10')
@@ -1157,7 +1158,7 @@ class LoginTests(_Base):
         self.assertIn('Logged in as *rudo*', out)
         self.assertIn('delete your password message', out)
         self.assertEqual(ChatLink.objects.get(address=NUMBER).player_id, self.player.id)   # the number is now theirs
-        self.assertIn('Deposit', text(self.say('BALANCE')))
+        self.assertIn('Wallet', text(self.say('BALANCE')))
         from apps.notifications.models import Notification
         self.assertTrue(Notification.objects.filter(player_id=self.player.id, title='WhatsApp login').exists())
 
@@ -1185,8 +1186,8 @@ class LoginTests(_Base):
 
     def test_idle_for_five_minutes_logs_out(self):
         self.assertIn('Logged in', self.log_in(self.at(0)))
-        self.assertIn('Deposit', text(self.say_at('BALANCE', 4)))          # activity keeps it alive
-        self.assertIn('Deposit', text(self.say_at('BALANCE', 8)))
+        self.assertIn('Wallet', text(self.say_at('BALANCE', 4)))          # activity keeps it alive
+        self.assertIn('Wallet', text(self.say_at('BALANCE', 8)))
         out = text(self.say_at('BALANCE', 14))                             # 6 minutes idle
         self.assertIn('logged out after 5 minutes without activity', out)
         self.assertNotIn('Deposit', out)
@@ -1213,7 +1214,7 @@ class LoginTests(_Base):
         cfg = ChatbotSettings.load()
         cfg.require_login = False
         cfg.save()
-        self.assertIn('Deposit', text(self.say('BALANCE')))
+        self.assertIn('Wallet', text(self.say('BALANCE')))
 
     def test_my_account_is_first_and_shows_log_in_or_out(self):
         [menu] = self.say('MENU')
@@ -1277,7 +1278,7 @@ class RegisterTests(_Base):
         self.assertTrue(Referral.objects.filter(player_id=p.id, affiliate__code='AGENT7').exists())
         self.assertIsNotNone(authenticate(username='tendai_99', password='My-Secret-pass1'))   # works on the website
         self.assertEqual(ChatLink.objects.get(address=self.num).player_id, p.id)
-        self.assertIn('Deposit', self.chat('BALANCE'))                                        # and logged in here
+        self.assertIn('Wallet', self.chat('BALANCE'))                                        # and logged in here
         self.assertNotIn('My-Secret-pass1', str(ChatSession.objects.get(address=self.num).state))
 
     def test_no_agent_code_no_account(self):
@@ -1410,7 +1411,7 @@ class AiAssistantTests(_Base):
         self.assertEqual(call.kwargs['headers']['x-goog-api-key'], 'gk-test')
         self.assertIn('gemini-2.5-flash', call.args[0])
         system = call.kwargs['json']['system_instruction']['parts'][0]['text']
-        for fact in ('WITHDRAWALS: from Winnings, fee', 'BETTING: stake', 'Support hours are 8am to 8pm',
+        for fact in ('WITHDRAWALS: from the wallet, no fee', 'BETTING: stake', 'Support hours are 8am to 8pm',
                      'Never give betting tips', 'handoff=true'):
             self.assertIn(fact, system)
         self.assertNotIn('ACCOUNT (the player asking', system)            # not logged in: no account data
@@ -1428,7 +1429,7 @@ class AiAssistantTests(_Base):
         self.linked()
         call, _ = self.ask('what is my balance and where is my withdrawal', self.gemini('Your Deposit balance is $100.'))
         system = call.kwargs['json']['system_instruction']['parts'][0]['text']
-        self.assertIn('BALANCES: Deposit $100.00', system)
+        self.assertIn('WALLET (one wallet for everything): $100.00', system)
         self.assertNotIn(NUMBER, system)                                     # never the phone number
 
     def test_gemini_failing_still_answers_and_hands_over(self):
@@ -1521,12 +1522,9 @@ class KnowledgeBaseTests(_Base):
     def test_a_sure_match_is_answered_from_the_knowledge_base_with_live_values_and_no_ai(self):
         from apps.chatbot.models import BotQuestion
         from apps.wallet.models import WithdrawalSettings
-        wd = WithdrawalSettings.load()
-        wd.fee_percent = D('7.5')
-        wd.save()
         call, sent = self.ask('what is the withdrawal fee?', self.gemini('x'))
         self.assertIsNone(call)                                             # no Gemini call
-        self.assertIn('costs 7.5%', json.dumps(sent))                       # the fee as set now
+        self.assertIn('no fee', json.dumps(sent))
         q = BotQuestion.objects.get()
         self.assertEqual((q.source, q.article.question), ('kb', 'What does it cost to withdraw?'))
         self.assertEqual(self.article('What does it cost to withdraw?').hit_count, 1)
@@ -1594,7 +1592,7 @@ class KnowledgeBaseTests(_Base):
         out = self.say('withdrawal question for ecocash')
         rows = out[0]['list']['rows']
         self.assertEqual((rows[0][1], rows[-1][0]), ('How do I withdraw my…', 'SUPPORT'))
-        self.assertIn('Withdraw from your *Winnings* wallet', text(self.say(rows[0][0])))
+        self.assertIn('Withdraw from your wallet', text(self.say(rows[0][0])))
         faq = self.say('FAQ')[0]
         self.assertTrue(all(r[0].startswith('FAQ ') for r in faq['list']['rows'][:-1]))
         self.assertLessEqual(max(len(r[1]) for r in faq['list']['rows']), 24)

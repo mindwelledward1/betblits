@@ -11,8 +11,12 @@ from .wallet import Bucket
 FIXED_BUCKET = {
     'deposit': Bucket.DEPOSIT,
     'deposit_refund': Bucket.DEPOSIT,
-    'bonus': Bucket.BONUS,
     'bonus_forfeit': Bucket.BONUS,
+}
+# Before the one wallet these had a bucket of their own; the history keeps
+# them there and new entries go to the one wallet (Deposit).
+OLD_OR_ONE_WALLET = {
+    'bonus': Bucket.BONUS,
     'affiliate': Bucket.WINNINGS,
 }
 # Withdrawals come from Winnings (5% fee) or, at the player's choice, from
@@ -25,8 +29,10 @@ def _bucket_rule() -> Q:
     rule = Q(legacy=True)
     for kind, bucket in FIXED_BUCKET.items():
         rule |= Q(kind=kind, bucket=bucket)
+    for kind, bucket in OLD_OR_ONE_WALLET.items():
+        rule |= Q(kind=kind, bucket__in=[bucket, Bucket.DEPOSIT])
     rule |= Q(kind__in=list(WITHDRAWAL_KINDS), bucket__in=list(WITHDRAWAL_BUCKETS))
-    return rule | ~Q(kind__in=[*FIXED_BUCKET, *WITHDRAWAL_KINDS])
+    return rule | ~Q(kind__in=[*FIXED_BUCKET, *OLD_OR_ONE_WALLET, *WITHDRAWAL_KINDS])
 
 
 class LedgerEntry(models.Model):
@@ -74,6 +80,12 @@ class LedgerEntry(models.Model):
         # (promotions.refunds) and a share of a period's losses (promotions.cashback).
         LOSS_REFUND = 'loss_refund', 'Lost-by-one refund'
         CASHBACK = 'cashback', 'Cashback'
+        # The profit of a winning free bet (promotions.FreeBet): the free stake
+        # is never paid, only the profit, into Winnings. A promotion cost.
+        FREEBET_WIN = 'freebet_win', 'Free bet winnings'
+        # The one-off move to one wallet: Winnings moved into the wallet (a
+        # pair: out of Winnings, into the wallet). Bonus balances were forfeited.
+        WALLET_MERGE = 'wallet_merge', 'Moved to your wallet'
 
     wallet = models.ForeignKey(
         'wallet.Wallet', on_delete=models.CASCADE, related_name='entries',
@@ -111,6 +123,10 @@ class LedgerEntry(models.Model):
                 check=~Q(kind='bonus_conversion') | Q(bucket='bonus', amount__lte=0) | Q(bucket='winnings', amount__gte=0),
                 name='ledger_bonus_conversion_direction'),
             models.CheckConstraint(check=~Q(kind='bonus_forfeit') | Q(amount__lte=0), name='ledger_bonus_forfeit_is_debit'),
+            # Free-bet winnings only ever land in the wallet, as a credit.
+            models.CheckConstraint(
+                check=~Q(kind='freebet_win') | (Q(bucket='deposit') & Q(amount__gte=0)),
+                name='ledger_freebet_win_to_winnings'),
             # Claimed bonus profit only ever lands in Deposit or Winnings, as a credit.
             models.CheckConstraint(
                 check=~Q(kind='bonus_profit') | (Q(bucket__in=['deposit', 'winnings']) & Q(amount__gte=0)),

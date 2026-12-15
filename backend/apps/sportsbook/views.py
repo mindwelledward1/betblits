@@ -238,7 +238,7 @@ class BetViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Create
                     bet = services.place_bet(
                         event=dto.event, stake=dto.stake, odds=odds, player_id=dto.player_id,
                         event_id=dto.event_id, selection=dto.selection, outcome_id=dto.outcome_id,
-                        wallet=request.data.get('wallet'),
+                        wallet=request.data.get('wallet'), free_bet_id=request.data.get('free_bet_id'),
                     )
                     break
                 except services.OddsChanged as moved:
@@ -299,7 +299,8 @@ class BetSlipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cr
             for _ in range(len(legs) * 2 + 1):   # the player's odds-change choice, leg by leg
                 try:
                     slip = services.place_accumulator(stake=dto.stake, legs=legs, player_id=dto.player_id,
-                                                      wallet=request.data.get('wallet'))
+                                                      wallet=request.data.get('wallet'),
+                                                      free_bet_id=request.data.get('free_bet_id'))
                     break
                 except services.OddsChanged as moved:
                     if not services.odds_change_acceptable(policy, moved):

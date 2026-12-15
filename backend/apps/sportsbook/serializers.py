@@ -220,11 +220,16 @@ CASHOUT_FIELDS = ['cashout', 'cashout_paid', 'stake_cashed_out', 'cashed_out_at'
 
 
 class BetSerializer(_CashoutMixin, _OutcomeLabelsMixin, serializers.ModelSerializer):
+    is_free = serializers.SerializerMethodField()
+
+    def get_is_free(self, obj) -> bool:
+        return bool(obj.free_bet_id)
+
     class Meta:
         model = Bet
         fields = [
             'id', 'code', 'event', 'selection', 'outcome_ref', 'market_name', 'outcome_label', 'pick_name', 'match',
-            'stake', 'wallet', 'odds', 'status', 'payout', 'placed_at', 'settled_at', 'in_play', *CASHOUT_FIELDS,
+            'stake', 'wallet', 'is_free', 'odds', 'status', 'payout', 'placed_at', 'settled_at', 'in_play', *CASHOUT_FIELDS,
         ]
         read_only_fields = ['code', 'wallet', 'status', 'payout', 'placed_at', 'settled_at', 'outcome_ref', 'in_play',
                             *CASHOUT_FIELDS]
@@ -239,12 +244,17 @@ class BetLegSerializer(_OutcomeLabelsMixin, serializers.ModelSerializer):
 
 
 class BetSlipSerializer(_CashoutMixin, serializers.ModelSerializer):
+    is_free = serializers.SerializerMethodField()
+
+    def get_is_free(self, obj) -> bool:
+        return bool(obj.free_bet_id)
+
     legs = BetLegSerializer(many=True, read_only=True)
 
     class Meta:
         model = BetSlip
         fields = [
-            'id', 'code', 'stake', 'wallet', 'combined_odds', 'status', 'payout', 'bonus_percent', 'bonus',
+            'id', 'code', 'stake', 'wallet', 'is_free', 'combined_odds', 'status', 'payout', 'bonus_percent', 'bonus',
             'placed_at', 'settled_at', 'legs', 'in_play', *CASHOUT_FIELDS,
         ]
         read_only_fields = ['code', 'wallet', 'combined_odds', 'status', 'payout', 'bonus_percent', 'bonus', 'placed_at', 'settled_at',

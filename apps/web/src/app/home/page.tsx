@@ -47,7 +47,7 @@ export default async function LobbyPage() {
 
       {topMatches.length > 0 && (
         <section>
-          <h2 className="mb-3 text-[22px] font-extrabold">Top matches</h2>
+          <h2 className="mb-2 text-[17px] font-extrabold">Top matches</h2>
           <Carousel>
             {topMatches.map((ev) => (
               <CarouselItem key={ev.id}>

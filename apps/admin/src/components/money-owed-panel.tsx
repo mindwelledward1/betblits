@@ -64,7 +64,7 @@ export function MoneyOwedPanel() {
   return (
     <Panel
       title="Money owed"
-      description="What the business owes right now, from live balances. Bonus money isn’t cash owed until a player wins it into Winnings."
+      description="What the business owes right now, from live balances. Players have one wallet; there is no withdrawal fee."
       actions={o && <span className="text-sm font-bold">Total <span className="tabular-nums text-lg font-extrabold">{money(o.total)}</span></span>}
     >
       {loading && !o ? <p className="text-sm text-muted-foreground">Loading…</p> : o && p && a && (

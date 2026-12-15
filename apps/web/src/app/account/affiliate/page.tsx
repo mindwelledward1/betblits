@@ -157,7 +157,7 @@ function HowYouEarn({ a }: { a: TermsProps }) {
           {Number(p.welcome_bonus_cap) > 0 && <> (up to {money(p.welcome_bonus_cap)})</>} when they join with your link. Tell them!
         </p>
       )}
-      <p>Every night your commission for the day before — your share of what your customers lost on sports (and a smaller share on Aviator and casino games) — is added to your agent wallet. <b className="text-foreground">It stays there until the month ends; from the 1st you can move it to your Winnings wallet or withdraw it.</b></p>
+      <p>Every night your commission for the day before — your share of what your customers lost on sports (and a smaller share on Aviator and casino games) — is added to your agent wallet. <b className="text-foreground">It stays there until the month ends; from the 1st you can move it to your wallet or withdraw it.</b></p>
     </div>
   );
 }
@@ -353,7 +353,7 @@ function EarningsList() {
   );
 }
 
-/** Every move to Winnings and every withdrawal, newest first. */
+/** Every move to the wallet and every withdrawal, newest first. */
 function WithdrawalsList({ min }: { min: number }) {
   const [page, setPage] = useState(1);
   const { data, loading } = useApi<Paged<Payout>>(`/affiliates/me/history/?kind=payouts&page=${page}&page_size=${PAGE}`);
@@ -370,7 +370,7 @@ function WithdrawalsList({ min }: { min: number }) {
                 <div className="min-w-0">
                   <p className="text-sm font-semibold">
                     {correction ? 'Commission correction'
-                      : po.method === 'wallet' ? 'Moved to your Winnings wallet'
+                      : po.method === 'wallet' ? 'Moved to your wallet'
                         : <>To {po.method_label}{po.account_number && <span className="ml-1.5 font-mono text-xs text-muted-foreground">···{po.account_number.slice(-4)}</span>}</>}
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -511,7 +511,7 @@ function Dashboard({ a, refetch }: { a: Affiliate & { stats: Stats }; refetch: (
   const netLoss = Number(s.net_loss_today ?? 0);
   const perTicket = s.commission_basis === 'stake';
   const aviatorRate = Number(s.aviator_commission_rate ?? 0);
-  // With automatic payout, final earnings go straight to the Winnings wallet.
+  // With automatic payout, final earnings go straight to the wallet.
   const auto = !!a.payout_options?.auto_payout && Number(b.available) < 0.01;
   const daysLeft = b.unlocks_on
     ? Math.max(0, Math.ceil((Date.parse(`${b.unlocks_on.slice(0, 10)}T00:00:00`) - Date.now()) / 86_400_000)) : null;
@@ -581,10 +581,10 @@ function Dashboard({ a, refetch }: { a: Affiliate & { stats: Stats }; refetch: (
         </div>
         <p className="relative mt-3 text-xs text-white/70">
           {auto
-            ? 'Once unlocked, your commission is paid straight into your Winnings wallet.'
+            ? 'Once unlocked, your commission is paid straight into your wallet.'
             : held > 0
-              ? `This month’s earnings stay locked until the month ends. From ${b.unlocks_on ? shortDate(b.unlocks_on) : 'the 1st'} you can move them to your Winnings wallet or withdraw (minimum ${money(min)}).`
-              : `Move it to your Winnings wallet or withdraw it (minimum ${money(min)}).`}
+              ? `This month’s earnings stay locked until the month ends. From ${b.unlocks_on ? shortDate(b.unlocks_on) : 'the 1st'} you can move them to your wallet or withdraw (minimum ${money(min)}).`
+              : `Move it to your wallet or withdraw it (minimum ${money(min)}).`}
         </p>
 
         <div className="relative mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">

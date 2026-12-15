@@ -167,8 +167,8 @@ def bet_offer(bet: Bet, cfg: Optional[CashoutSettings] = None, *, now=None) -> O
         return Offer(False, reason='Cash-out is not available.')
     if bet.status != Bet.Status.OPEN or not bet.player_id:
         return Offer(False, reason='This bet can’t be cashed out.')
-    if bet.wallet == 'bonus':
-        return Offer(False, reason='Bonus bets can’t be cashed out.')
+    if bet.wallet == 'bonus' or bet.free_bet_id:
+        return Offer(False, reason='Free bets can’t be cashed out.')
     if not cfg.allow_singles:
         return Offer(False, reason='Cash-out isn’t available on single bets.')
     if (why := _ticket_check(bet, cfg, now=now)):
@@ -187,8 +187,8 @@ def slip_offer(slip: BetSlip, cfg: Optional[CashoutSettings] = None, *, now=None
         return Offer(False, reason='Cash-out is not available.')
     if slip.status != BetSlip.Status.OPEN or not slip.player_id:
         return Offer(False, reason='This ticket can’t be cashed out.')
-    if slip.wallet == 'bonus':
-        return Offer(False, reason='Bonus bets can’t be cashed out.')
+    if slip.wallet == 'bonus' or slip.free_bet_id:
+        return Offer(False, reason='Free bets can’t be cashed out.')
     if slip.same_match_percent:
         return Offer(False, reason='Multiples with several picks from one match can’t be cashed out.')
     if not cfg.allow_multiples:

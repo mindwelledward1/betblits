@@ -190,7 +190,7 @@ def _apply(affiliate: Affiliate, rows: list[Row], result: AffiliateResult, *, by
     result.from_balance = excess - max(owed, ZERO)
     recovered = ZERO
     if owed > 0:
-        winnings = wallet_services.get_balances(affiliate.player_id)['winnings']
+        winnings = wallet_services.get_balance(affiliate.player_id)   # the one wallet
         recovered = min(owed, winnings).quantize(Decimal('0.01'))
         if recovered > 0:
             key = hashlib.sha256(

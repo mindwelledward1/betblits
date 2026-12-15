@@ -9,7 +9,8 @@ import { useAuth } from '@/lib/auth-context';
 import { useBetslip, keyOf, type BetLeg, type Selection } from '@/lib/betslip-context';
 import { formatOdds, useSettings } from '@/lib/settings-context';
 import { withTeamNames } from '@/lib/sports';
-import { bonusEligible, meetsMinOdds, useWallets, WALLET_IDS, WALLET_LABEL, type WalletId } from '@/lib/wallets';
+import { meetsMinOdds, useWallets } from '@/lib/wallets';
+import { useFreeBets, type FreeBet } from '@/lib/free-bets';
 import { Spinner } from '@slyk/ui/components/spinner';
 
 const SELECTION_CODE: Record<Selection, string> = { home: '1', draw: 'X', away: '2' };
@@ -36,74 +37,75 @@ function money(n: number) {
   return `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** Which wallet pays for the slip. Each shows its balance and minimum odds;
- *  one the slip's odds don't reach can't be picked. The server enforces the
- *  same rules — this only shows them before the player confirms. */
-function walletProblems(data: ReturnType<typeof useWallets>['data'], odds: number, legOdds: number[], isMultiple: boolean,
-  fmtOdds: (o: number) => string, stake = 0) {
-  const out: Partial<Record<WalletId, string | null>> = {};
-  if (!data?.wallets) return out;
-  const bonusProblem = bonusEligible(data.bonus_rules, legOdds, isMultiple);
-  for (const id of WALLET_IDS) {
-    const info = data.wallets[id];
-    if (id === 'bonus' && Number(info.balance) <= 0) out[id] = 'Your Bonus wallet is empty';
-    else if (id === 'bonus' && bonusProblem) out[id] = bonusProblem;
-    else if (!meetsMinOdds(info, odds)) out[id] = `Needs odds of ${fmtOdds(Number(info.min_odds))} or more`;
-    // A bonus bet stakes the whole Bonus wallet, so only the other two can run short.
-    else if (id !== 'bonus' && stake > 0 && Number(info.balance) + 1e-9 < stake) out[id] = 'Not enough for this stake';
-    else out[id] = null;
+/** What pays for the slip: the wallet, or one of the player's free bets.
+ *  The server checks the same rules — this only shows them before confirming. */
+function payProblems(data: ReturnType<typeof useWallets>['data'], freeBets: FreeBet[], odds: number,
+  fmtOdds: (o: number) => string, stake = 0, singles = false) {
+  const out: { wallet: string | null; free: Record<number, string | null> } = { wallet: null, free: {} };
+  const info = data?.wallets?.deposit;
+  const balance = Number(data?.balance ?? info?.balance ?? 0);
+  if (info && !meetsMinOdds(info, odds)) out.wallet = `Needs odds of ${fmtOdds(Number(info.min_odds))} or more`;
+  else if (stake > 0 && balance + 1e-9 < stake) out.wallet = 'Not enough for this stake';
+  for (const fb of freeBets) {
+    out.free[fb.id] = singles ? 'Use it on one ticket (Multiple tab)'
+      : odds + 1e-9 < Number(fb.min_odds) ? `Needs total odds of ${fmtOdds(Number(fb.min_odds))}+` : null;
   }
   return out;
 }
 
-function WalletPicker({ odds, legOdds, isMultiple, stake = 0 }: { odds: number; legOdds: number[]; isMultiple: boolean; stake?: number }) {
-  const { wallet, setWallet, setAccaStake } = useBetslip();
+function PayPicker({ odds, stake = 0 }: { odds: number; stake?: number }) {
+  const { freeBetId, setFreeBetId, setAccaStake, mode } = useBetslip();
   const { data } = useWallets();
+  const { freeBets, loading: freeLoading } = useFreeBets();
   const { oddsFormat } = useSettings();
-  const bonusBalance = data?.wallets?.bonus.balance;
-  // A bonus bet always stakes the whole Bonus wallet.
+  const chosenFree = freeBets.find((f) => f.id === freeBetId) ?? null;
+  // A free bet's amount is the stake.
   useEffect(() => {
-    if (wallet === 'bonus' && bonusBalance != null) setAccaStake(Number(bonusBalance).toFixed(2));
-  }, [wallet, bonusBalance, setAccaStake]);
-  if (!data?.wallets) return null;
-  const rules = data.bonus_rules;
-  const problems = walletProblems(data, odds, legOdds, isMultiple, (o) => formatOdds(o, oddsFormat), stake);
+    if (chosenFree) setAccaStake(Number(chosenFree.amount).toFixed(2));
+  }, [chosenFree, setAccaStake]);
+  // Forget a free bet that's gone (used elsewhere or expired).
+  useEffect(() => {
+    if (freeBetId != null && !chosenFree && !freeLoading) setFreeBetId(null);
+  }, [freeBetId, chosenFree, freeLoading, setFreeBetId]);
+  const problems = payProblems(data, freeBets, odds, (o) => formatOdds(o, oddsFormat), stake, mode === 'singles');
+  const balance = Number(data?.balance ?? 0);
+  const option = (key: string, chosen: boolean, why: string | null, onClick: () => void, title: string, sub: string) => (
+    <button
+      key={key}
+      type="button"
+      disabled={!!why}
+      onClick={onClick}
+      aria-pressed={chosen}
+      title={why ?? undefined}
+      className={`relative rounded-xl border-2 px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+        chosen ? 'border-secondary bg-secondary/10' : 'border-border hover:bg-muted'
+      }`}
+    >
+      {chosen && <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-secondary text-[10px] font-black text-secondary-foreground">✓</span>}
+      <span className="block text-[11.5px] font-bold">{title}</span>
+      <span className="block text-[10px] leading-tight text-muted-foreground">{why ?? sub}</span>
+    </button>
+  );
+  if (freeBets.length === 0) {
+    return (
+      <p className="mb-3 rounded-xl bg-muted/50 px-3 py-2 text-[12px] font-semibold">
+        Paid from your wallet · {money(balance)}{problems.wallet ? <span className="block text-[11px] font-bold text-destructive">{problems.wallet}</span> : null}
+      </p>
+    );
+  }
   return (
     <fieldset className="mb-3">
-      <legend className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Pay from</legend>
-      <div className="grid grid-cols-3 gap-1.5">
-        {WALLET_IDS.map((id: WalletId) => {
-          const info = data.wallets[id];
-          const why = problems[id] ?? null;
-          const ok = !why;
-          const chosen = wallet === id && ok;
-          return (
-            <button
-              key={id}
-              type="button"
-              disabled={!ok}
-              onClick={() => setWallet(id)}
-              aria-pressed={chosen}
-              title={why ?? undefined}
-              className={`relative rounded-xl border-2 px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                chosen ? 'border-secondary bg-secondary/10' : 'border-border hover:bg-muted'
-              }`}
-            >
-              {chosen && <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-secondary text-[10px] font-black text-secondary-foreground">✓</span>}
-              <span className="block text-[11.5px] font-bold">{WALLET_LABEL[id]}</span>
-              <span className="block text-[14px] font-extrabold tabular-nums">{money(Number(info.balance))}</span>
-              <span className="block text-[10px] leading-tight text-muted-foreground">
-                {why ?? (id === 'bonus' && rules ? `${rules.min_legs}+ picks @ ${rules.min_leg_odds}+` : `Min odds ${formatOdds(Number(info.min_odds), oddsFormat)}`)}
-              </span>
-            </button>
-          );
-        })}
+      <legend className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Pay with</legend>
+      <div className="grid grid-cols-2 gap-1.5">
+        {option('wallet', freeBetId == null, problems.wallet, () => setFreeBetId(null), 'My wallet', money(balance))}
+        {freeBets.map((fb) => option(`fb${fb.id}`, freeBetId === fb.id, problems.free[fb.id] ?? null, () => setFreeBetId(fb.id),
+          `Free bet ${money(Number(fb.amount))}`,
+          `${Number(fb.max_win) > 0 ? `Win up to ${money(Number(fb.max_win))} · ` : ''}odds ${formatOdds(Number(fb.min_odds), oddsFormat)}+`))}
       </div>
-      {wallet === 'bonus' && rules && (
-        <p className="mt-2 rounded-lg bg-gold/10 px-3 py-2 text-[11.5px] font-semibold leading-snug text-gold">
-          Bonus bet: stakes your whole Bonus wallet on one multiple of {rules.min_legs}+ selections at {rules.min_leg_odds}+ each.
-          Winnings go back into Bonus; win {rules.wins_needed} in a row to move up to ${Number(rules.max_conversion).toFixed(0)} into
-          Winnings ({rules.wins} of {rules.wins_needed} so far). No cash-out.
+      {chosenFree && (
+        <p className="mt-2 rounded-lg bg-secondary/10 px-3 py-2 text-[11.5px] font-semibold leading-snug">
+          Free bet: costs you nothing. If it wins you get the winnings (not the {money(Number(chosenFree.amount))} stake)
+          {Number(chosenFree.max_win) > 0 ? `, up to ${money(Number(chosenFree.max_win))}` : ''}, straight into your wallet. No cash-out.
         </p>
       )}
     </fieldset>
@@ -116,11 +118,12 @@ function ConfirmBet({ odds, legOdds, isMultiple, stake, payout, combined, bets, 
   odds: number; legOdds: number[]; isMultiple: boolean; stake: number; payout: number;
   combined: number | null; bets: number; onCancel: () => void; onConfirm: () => Promise<void>;
 }) {
-  const { wallet, busy } = useBetslip();
+  const { freeBetId, busy, mode } = useBetslip();
   const { data } = useWallets();
+  const { freeBets } = useFreeBets();
   const { oddsFormat } = useSettings();
-  const problems = walletProblems(data, odds, legOdds, isMultiple, (o) => formatOdds(o, oddsFormat), stake);
-  const canPay = !!wallet && problems[wallet] === null;
+  const problems = payProblems(data, freeBets, odds, (o) => formatOdds(o, oddsFormat), stake, mode === 'singles');
+  const canPay = freeBetId != null ? (problems.free[freeBetId] ?? 'gone') === null : problems.wallet === null;
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-end bg-black/40" onClick={onCancel}>
       <div
@@ -137,7 +140,7 @@ function ConfirmBet({ odds, legOdds, isMultiple, stake, payout, combined, bets, 
           <div><dt className="text-muted-foreground">{combined != null ? 'Total odds' : 'Bets'}</dt><dd className="text-[14px] font-extrabold tabular-nums">{combined != null ? formatOdds(combined, oddsFormat) : bets}</dd></div>
           <div className="text-right"><dt className="text-muted-foreground">Potential win</dt><dd className="text-[14px] font-extrabold tabular-nums text-win">{money(payout)}</dd></div>
         </dl>
-        <WalletPicker odds={odds} legOdds={legOdds} isMultiple={isMultiple} stake={stake} />
+        <PayPicker odds={odds} stake={stake} />
         <div className="flex gap-2">
           <button onClick={onCancel} className="rounded-xl border border-border px-4 py-3 text-sm font-bold">Back</button>
           <button
@@ -146,7 +149,7 @@ function ConfirmBet({ odds, legOdds, isMultiple, stake, payout, combined, bets, 
             className="flex-1 rounded-xl bg-win px-4 py-3 text-sm font-extrabold text-win-foreground shadow-lg transition-opacity hover:opacity-90 disabled:opacity-45"
           >
             {busy ? <span className="inline-flex items-center justify-center gap-2"><Spinner size={14} />Placing…</span>
-              : canPay ? `Confirm · ${money(stake)}` : 'Choose a wallet'}
+              : !canPay ? 'Can’t place this bet' : freeBetId != null ? `Confirm free bet · ${money(stake)}` : `Confirm · ${money(stake)}`}
           </button>
         </div>
       </div>
@@ -165,7 +168,7 @@ export function SlipBody({ onClose, variant = 'card' }: {
   const {
     legs, limits, mode, setMode, accaStake, setAccaStake, legStakes, setLegStake,
     combinedOdds, potentialPayout, bonus, status, busy,
-    removeLeg, clear, place, conflictingEvents, conflictMessage, sameMatchPercent, hasPriceChanges, hasSuspended, acceptPriceChanges, wallet,
+    removeLeg, clear, place, conflictingEvents, conflictMessage, sameMatchPercent, hasPriceChanges, hasSuspended, acceptPriceChanges, freeBetId,
     oddsPolicy, setOddsPolicy,
     matchGroups, fixtures,
   } = useBetslip();
@@ -383,7 +386,7 @@ export function SlipBody({ onClose, variant = 'card' }: {
                   <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">Stake $</span>
                   <input
                     value={accaStake}
-                    readOnly={wallet === 'bonus'}
+                    readOnly={freeBetId != null}
                     onChange={(e) => setAccaStake(e.target.value.replace(/[^0-9.]/g, ''))}
                     inputMode="decimal"
                     placeholder="0.00"
@@ -391,12 +394,12 @@ export function SlipBody({ onClose, variant = 'card' }: {
                     className="w-full rounded-xl border border-border bg-input py-2.5 pl-[4.5rem] pr-3 text-right text-base font-extrabold tabular-nums outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
-                {wallet !== 'bonus' && limits && (
+                {freeBetId == null && limits && (
                   <p className="mt-1.5 text-[11px] text-muted-foreground">
                     Stake ${limits.minStake.toFixed(2)}–${limits.maxStake.toFixed(2)} · up to {limits.maxSelections} matches
                   </p>
                 )}
-                {wallet !== 'bonus' && (
+                {freeBetId == null && (
                 <div className="mt-2 grid grid-cols-5 gap-1.5">
                   {QUICK_STAKES.map((v) => (
                     <button

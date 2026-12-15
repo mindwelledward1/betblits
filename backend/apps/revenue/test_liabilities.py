@@ -11,7 +11,7 @@ from apps.affiliates.models import Affiliate, Commission, Payout
 from apps.revenue import liabilities
 from apps.revenue.models import ShareEntry, ShareWallet, ShareWithdrawal
 from apps.wallet import services as wallet
-from apps.wallet.models import BonusRollover, WithdrawalRequest
+from apps.wallet.models import WithdrawalRequest
 
 
 @override_settings(REVENUE_SHARE_CONTROLLER_IDS=[])   # user ids depend on creation order
@@ -27,7 +27,6 @@ class _Base(TestCase):
             if D(bonus):
                 wallet.credit(player_id=p.id, amount=D(bonus), kind='bonus', idempotency_key=f'b{p.id}')
         WithdrawalRequest.objects.create(player_id=self.p1.id, amount=D('10'), fee=D('0.50'))
-        BonusRollover.objects.filter(player_id=self.p1.id).update(aviator_profit=D('1.25'))
 
 
 @override_settings(REVENUE_SHARE_CONTROLLER_IDS=[])
@@ -35,9 +34,9 @@ class LiabilitiesTests(_Base):
     def test_players(self):
         p = liabilities.players()
         self.assertEqual((p['winnings'], p['deposit'], p['withdrawals_waiting'], p['withdrawals_waiting_count']),
-                         ('25.00', '14.00', '9.50', 1))
-        self.assertEqual(p['total'], '48.50')                         # 25 + 14 + 9.50 to send
-        self.assertEqual((p['deposit_after_fee'], p['bonus'], p['aviator_bonus_profit']), ('7.00', '3.00', '1.25'))
+                         ('0.00', '42.00', '9.50', 1))                 # one wallet: 10 + 25 + 3 and 4
+        self.assertEqual(p['total'], '51.50')                         # 42 + 9.50 to send
+        self.assertEqual((p['deposit_after_fee'], p['bonus'], p['aviator_bonus_profit']), ('42.00', '0.00', '0.00'))   # no Bonus wallet or Aviator bonus pot any more
         self.assertEqual(p['players_with_cash'], 2)
 
     def test_agents_and_what_they_owe_back(self):
@@ -67,11 +66,11 @@ class LiabilitiesTests(_Base):
         staff.force_authenticate(User.objects.create_user('ops', 'o@example.com', 'x', is_staff=True))
         body = staff.get('/api/admin/liabilities/').json()
         self.assertIsNone(body['partners'])                           # not allowed to see the revenue share
-        self.assertEqual(body['total'], '48.50')
+        self.assertEqual(body['total'], '51.50')
         boss = APIClient()
         boss.force_authenticate(User.objects.create_superuser('boss', 'b@example.com', 'x'))
         body = boss.get('/api/admin/liabilities/').json()
-        self.assertEqual((body['partners']['total'], body['total']), ('40.00', '88.50'))
+        self.assertEqual((body['partners']['total'], body['total']), ('40.00', '91.50'))
         self.assertEqual(APIClient().get('/api/admin/liabilities/').status_code, 401)
 
 
@@ -82,11 +81,11 @@ class OwedDetailTests(_Base):
     def test_players_list_biggest_first_with_headcount_and_search(self):
         self.assertEqual(liabilities.players()['people'], 2)
         out = liabilities.player_rows()
-        self.assertEqual((out['count'], out['total']), (2, '48.50'))
+        self.assertEqual((out['count'], out['total']), (2, '51.50'))
         first = out['results'][0]
         self.assertEqual((first['username'], first['winnings'], first['deposit'], first['withdrawals_waiting'],
                           first['total'], first['bonus'], first['aviator_bonus_profit']),
-                         ('p1', '25.00', '10.00', '9.50', '44.50', '3.00', '1.25'))
+                         ('p1', '0.00', '38.00', '9.50', '47.50', '0.00', '0.00'))
         self.assertEqual(out['results'][1]['username'], 'p2')
         self.assertEqual(liabilities.player_rows(q='p2')['count'], 1)
         self.assertEqual(len(liabilities.player_rows(page=2, size=1)['results']), 1)

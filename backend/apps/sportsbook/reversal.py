@@ -50,7 +50,7 @@ def _paid(kind: str, ticket) -> dict[str, Decimal]:
         return {}
     ref = _reference(kind, ticket.id)
     rows = (LedgerEntry.objects.filter(wallet__player_id=ticket.player_id, amount__gt=0,
-                                       reference__in=(ref, f'{ref}:multibet-bonus'), kind__in=('bet_payout', 'bonus'))
+                                       reference__in=(ref, f'{ref}:multibet-bonus'), kind__in=('bet_payout', 'bonus', 'freebet_win'))
             .values_list('bucket').annotate(t=Sum('amount')))
     return {bucket: total for bucket, total in rows if total}
 
@@ -71,11 +71,12 @@ def _plan(kind: str, ticket, outcome: str) -> dict:
         raise ReversalError('This ticket has already been reversed.')
     paid = _paid(kind, ticket)
     owed = dict(paid)
-    if outcome == TicketReversal.Outcome.VOID:
+    if outcome == TicketReversal.Outcome.VOID and not ticket.free_bet_id:
         # The stake stays returned, in the wallet it was paid back into.
         source = ticket.wallet
         owed[source] = max(owed.get(source, ZERO) - ticket.stake, ZERO)
-    owed = {b: v for b, v in owed.items() if v > 0}
+    # Old Bonus-wallet credits were removed when the wallets merged: nothing left to take back.
+    owed = {b: v for b, v in owed.items() if v > 0 and b != Bucket.BONUS}
     balances = wallet_services.get_balances(ticket.player_id) if ticket.player_id else {}
     take: dict[str, Decimal] = {}
     left = dict(balances)

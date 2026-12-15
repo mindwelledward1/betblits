@@ -50,12 +50,12 @@ export function ProgrammeSettings() {
   return (
     <div className="space-y-6">
       {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
-      <Panel title="Referred players’ welcome bonus" description="Credited automatically on a referred player’s first deposit, into their Bonus wallet (sports multiples only; it reaches Winnings through the Bonus wallet rules in Betting rules)."
+      <Panel title="Referred players’ welcome bonus" description="Credited automatically on a referred player’s first deposit, into their wallet; it must be bet before it can be withdrawn."
         actions={<BsGift className="text-gold" />}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {num('welcome_bonus_percent', 'Bonus (% of first deposit)', '0 turns the bonus off.')}
           {num('welcome_bonus_cap', 'Maximum bonus ($)', '0 = no maximum.')}
-          {num('welcome_bonus_wagering', 'Wagering (× bonus)', 'Tracked on the bonus claim for reports. The money itself reaches Winnings only through the Bonus wallet rules.')}
+          {num('welcome_bonus_wagering', 'Wagering (× bonus)', 'Tracked on the bonus claim for reports. The money itself is in the player’s wallet.')}
           {num('welcome_bonus_min_deposit', 'Minimum first deposit ($)', 'Smaller first deposits get no bonus.')}
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
@@ -104,7 +104,7 @@ export function ProgrammeSettings() {
         </div>
       </Panel>
 
-      <Panel title="How agents earn" description="Agents earn a share of what their customers actually lose — real-money stakes minus winnings, added up per agent and closed each night: their own rate on sports, and the Aviator rate below on Aviator and casino games. Bonus-wallet play and free bets never count; bonus money turned into Winnings is deducted."
+      <Panel title="How agents earn" description="Agents earn a share of what their customers actually lose — real-money stakes minus winnings, added up per agent and closed each night: their own rate on sports, and the Aviator rate below on Aviator and casino games. Free bets never count; cash promotions and free-bet winnings paid to customers are deducted."
         actions={<BsPercent className="text-secondary" />}>
         <ul className="mb-4 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>A day the customers win overall pays nothing and is earned back from the next days first (carried forward).</li>
@@ -132,24 +132,24 @@ export function ProgrammeSettings() {
         </div>
       </Panel>
 
-      <Panel title="Payouts" description="When affiliates get their money. With automatic payout on, every commission goes into the affiliate’s Winnings wallet the moment it is final, and they withdraw it like any winnings (KYC, fraud checks and the withdrawal fee apply as usual).">
+      <Panel title="Payouts" description="When affiliates get their money. With automatic payout on, every commission goes into the affiliate’s wallet the moment it is final, and they withdraw it like any winnings (KYC and fraud checks apply as usual).">
         <div className="mb-6 grid gap-6 sm:grid-cols-2">
           <div className="flex items-start justify-between gap-4">
             <div className="text-sm">
-              <p className="font-semibold">Pay earnings into the Winnings wallet automatically</p>
+              <p className="font-semibold">Pay earnings into the wallet automatically</p>
               <p className="mt-1 text-muted-foreground">
-                On: each commission goes straight into the agent’s Winnings wallet once it is final (and unlocked, if the month lock is on).
-                Off (the default now): earnings stay in the agent wallet until the agent moves them to Winnings or withdraws them.
+                On: each commission goes straight into the agent’s wallet once it is final (and unlocked, if the month lock is on).
+                Off (the default now): earnings stay in the agent wallet until the agent moves them to their wallet or withdraws them.
               </p>
             </div>
-            <Switch checked={form.auto_payout} onChange={(v) => setForm({ ...form, auto_payout: v })} label="Pay earnings into the Winnings wallet automatically" />
+            <Switch checked={form.auto_payout} onChange={(v) => setForm({ ...form, auto_payout: v })} label="Pay earnings into the wallet automatically" />
           </div>
           <div className="flex items-start justify-between gap-4">
             <div className="text-sm">
               <p className="font-semibold">Lock earnings until the month ends</p>
               <p className="mt-1 text-muted-foreground">
                 Earnings stay in the agent’s wallet, locked for the month they were earned in. From the 1st of the next month the agent
-                moves them to their Winnings wallet or withdraws them to mobile money / bank. Off: they can move or withdraw any day.
+                moves them to their wallet or withdraws them to mobile money / bank. Off: they can move or withdraw any day.
               </p>
             </div>
             <Switch checked={form.lock_until_month_end} onChange={(v) => setForm({ ...form, lock_until_month_end: v })} label="Lock earnings until the month ends" />
