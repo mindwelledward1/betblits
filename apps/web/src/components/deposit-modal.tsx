@@ -101,7 +101,7 @@ const METHODS: MethodDef[] = [
   { id: 'usdt', name: 'USDT (TRC-20)', meta: 'Crypto · no fees', speed: '~1 min', field: 'crypto', logo: '₮', logoClass: 'bg-gradient-to-br from-[#26A17B] to-[#15604a]' },
 ];
 
-const PRESET_AMOUNTS = [10, 25, 50, 100, 250, 500];
+const QUICK_ADD = [1, 5, 10, 50];
 
 const STEP_HEADINGS: Record<Step, string> = {
   method: 'Deposit funds',
@@ -366,7 +366,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
   // Method tiles (the selected one ticked) — the amount goes on the same screen, below them.
   const methodTiles = (
     <div>
-      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Payment method">
+      <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 pt-1.5" role="radiogroup" aria-label="Payment method">
         {methods.map((m) => {
           const on = selected.id === m.id;
           return (
@@ -375,18 +375,20 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
               role="radio"
               aria-checked={on}
               onClick={() => setMethod(m.id)}
-              className={`relative flex min-h-[88px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 bg-card px-1.5 py-2.5 text-center transition-colors ${
-                on ? 'border-gold bg-gold/5' : 'border-border hover:border-secondary/50'
+              className={`relative flex h-[62px] w-[100px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl border bg-card px-1.5 text-center shadow-sm transition-colors ${
+                on ? 'border-2 border-secondary' : 'border-border hover:border-secondary/50'
               }`}
             >
               {on && (
-                <span className="absolute right-1.5 top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-gold text-[11px] font-black text-gold-foreground">✓</span>
+                <span className="absolute -right-1 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-secondary text-[9px] font-black text-white">✓</span>
               )}
-              <span style={logoStyle(m)} className={`flex h-9 w-9 items-center justify-center rounded-lg text-[12px] font-extrabold text-white ${m.logoClass}`}>
-                {m.logo}
+              <span className="flex max-w-full items-center gap-1">
+                <span style={logoStyle(m)} className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[8.5px] font-extrabold text-white ${m.logoClass}`}>
+                  {m.logo}
+                </span>
+                <span className="truncate text-[12px] font-bold leading-tight">{m.name}</span>
               </span>
-              <span className="line-clamp-2 text-[12px] font-bold leading-tight">{m.name}</span>
-              <span className="text-[10px] font-semibold text-win">{m.speed}</span>
+              <span className="text-[10px] font-medium text-muted-foreground">{m.speed}</span>
             </button>
           );
         })}
@@ -401,35 +403,45 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
 
   const amountBody = (
     <div>
-      <p className="mb-1.5 text-[12.5px] font-bold text-muted-foreground">Enter amount ({currency})</p>
-      <div className="flex items-center justify-center gap-1 rounded-2xl border-2 border-secondary bg-muted/30 px-4 py-3.5 sm:justify-start">
-        <span className="font-mono text-[34px] font-extrabold text-muted-foreground">$</span>
+      <p className="mb-2 text-[13px] font-bold text-foreground">
+        Amount{' '}
+        <span className="font-medium text-muted-foreground">
+          ({selected.min ? `lowest $${selected.min % 1 ? selected.min.toFixed(2) : selected.min}` : 'any amount'}
+          {selected.max ? `, highest $${selected.max.toLocaleString()}` : ''})
+        </span>
+      </p>
+      <div className="grid grid-cols-4 gap-2">
+        {QUICK_ADD.map((v) => (
+          <button
+            key={v}
+            onClick={() => setAmount(String(Math.round((numAmount + v) * 100) / 100))}
+            className="rounded-lg border border-border bg-card py-2 text-[13px] font-bold text-foreground shadow-sm hover:border-secondary/50"
+          >
+            +{v}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 flex h-11 items-center gap-2.5 rounded-lg border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-secondary">
+        <span className="text-[13px] font-semibold text-muted-foreground">{currency}</span>
         <input
           value={amount}
           onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))}
           inputMode="decimal"
-          placeholder="0"
-          className="w-[140px] min-w-0 border-none bg-transparent text-center font-mono text-[38px] font-extrabold text-foreground outline-none sm:flex-1 sm:text-left"
+          placeholder="0.00"
+          aria-label={`Amount in ${currency}`}
+          className="min-w-0 flex-1 border-none bg-transparent text-[15px] font-semibold text-foreground outline-none"
         />
-      </div>
-      <div className="mt-2.5 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
-        {PRESET_AMOUNTS.map((v) => (
-          <button
-            key={v}
-            onClick={() => setAmount(String(v))}
-            className={`rounded-lg px-3 py-2 text-[13px] font-bold ${
-              numAmount === v ? 'bg-secondary text-secondary-foreground' : 'border border-border bg-chip text-muted-foreground'
-            }`}
-          >
-            ${v}
+        {amount && (
+          <button onClick={() => setAmount('')} aria-label="Clear amount" className="text-muted-foreground hover:text-foreground">
+            <BsXLg size={12} />
           </button>
-        ))}
+        )}
       </div>
       {limitHint && numAmount > 0 && (
         <p className="mt-2 text-[12.5px] font-semibold text-live">{limitHint}</p>
       )}
-      <div className="mt-3">
-        <p className="mb-1.5 text-[12.5px] font-bold text-muted-foreground">Promo code (optional)</p>
+      <div className="mt-4">
+        <p className="mb-1.5 text-[12px] font-semibold text-muted-foreground">Promo code (optional)</p>
         <div className="flex gap-2">
           <input
             value={promoInput}
@@ -437,10 +449,10 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
             placeholder="e.g. WELCOME50"
             aria-label="Promo code"
             autoCapitalize="characters"
-            className="min-w-0 flex-1 rounded-xl border border-border bg-input px-3 py-2.5 text-sm font-bold uppercase tracking-wide outline-none focus:ring-2 focus:ring-ring"
+            className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] font-semibold uppercase tracking-wide outline-none focus:ring-2 focus:ring-ring"
           />
           <button onClick={() => void applyPromo()} disabled={!promoInput.trim() || promoChecking}
-            className="rounded-xl border border-border px-4 text-sm font-bold hover:bg-muted disabled:opacity-50">
+            className="h-10 rounded-lg border border-border bg-card px-4 text-[13px] font-bold hover:bg-muted disabled:opacity-50">
             {promoChecking ? <Spinner size={14} /> : promo ? 'Applied' : 'Apply'}
           </button>
         </div>
@@ -471,23 +483,28 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
 
       {selected.field === 'phone' && (
         <div className="mt-4">
-          <p className="mb-1.5 text-[12.5px] font-bold text-muted-foreground">{selected.name} number</p>
+          <p className="mb-1.5 text-[12px] font-semibold text-muted-foreground">{selected.name} number</p>
           <input
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="07X XXX XXXX"
-            className="w-full rounded-xl border border-border bg-card px-3.5 py-3 text-[15px] outline-none focus:ring-2 focus:ring-secondary"
+            className="h-11 w-full rounded-lg border border-border bg-card px-3 text-[14.5px] font-semibold outline-none focus:ring-2 focus:ring-secondary"
           />
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-[12px] leading-relaxed text-muted-foreground marker:font-semibold">
+            <li>Make sure {phone.trim() ? <b className="text-foreground">{phone.trim()}</b> : 'your number'} has at least <b className="text-foreground">${(numAmount || 0).toFixed(2)}</b> in it.</li>
+            <li>Pick the amount, then tap <b className="text-foreground">Review deposit</b> and confirm.</li>
+            <li>{selected.id === 'innbucks' ? <>Approve the payment in your <b className="text-foreground">InnBucks</b> app.</> : <>A prompt pops up on your phone: type your {selected.name} <b className="text-foreground">PIN</b> to approve.</>}</li>
+          </ol>
         </div>
       )}
       {selected.field === 'card' && gateway && (
         <div className="mt-4">
-          <p className="mb-1.5 text-[12.5px] font-bold text-muted-foreground">Your mobile number</p>
+          <p className="mb-1.5 text-[12px] font-semibold text-muted-foreground">Your mobile number</p>
           <input
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="07X XXX XXXX"
-            className="w-full rounded-xl border border-border bg-card px-3.5 py-3 text-[15px] outline-none focus:ring-2 focus:ring-secondary"
+            className="h-11 w-full rounded-lg border border-border bg-card px-3 text-[14.5px] font-semibold outline-none focus:ring-2 focus:ring-secondary"
           />
           <p className="mt-2 text-[12px] text-muted-foreground">
             Next you&apos;ll enter your card details on DisCHub&apos;s secure card page, right here. We never see or store your card.
@@ -496,12 +513,12 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
       )}
       {selected.field === 'card' && !gateway && (
         <div className="mt-4">
-          <p className="mb-1.5 text-[12.5px] font-bold text-muted-foreground">Card number</p>
+          <p className="mb-1.5 text-[12px] font-semibold text-muted-foreground">Card number</p>
           <input
             value={card}
             onChange={(e) => setCard(e.target.value)}
             placeholder="1234 5678 9012 3456"
-            className="w-full rounded-xl border border-border bg-card px-3.5 py-3 text-[15px] tabular-nums outline-none focus:ring-2 focus:ring-secondary"
+            className="h-11 w-full rounded-lg border border-border bg-card px-3 text-[14.5px] font-semibold tabular-nums outline-none focus:ring-2 focus:ring-secondary"
           />
         </div>
       )}
@@ -618,8 +635,8 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
   // Deposit | Withdraw, as players expect from other betting sites; Withdraw opens the wallet's withdrawal form.
   const switcher = step === 'method' || step === 'amount' ? (
     <div className="flex gap-5 border-b border-border">
-      <span className="-mb-px border-b-2 border-gold pb-2 text-[15px] font-extrabold text-gold">Deposit</span>
-      <Link href="/account/wallet#withdraw" onClick={resetAndClose} className="pb-2 text-[15px] font-bold text-muted-foreground hover:text-foreground">
+      <span className="-mb-px border-b-2 border-secondary pb-2 text-[14px] font-extrabold text-secondary">Deposit</span>
+      <Link href="/account/wallet#withdraw" onClick={resetAndClose} className="pb-2 text-[14px] font-bold text-muted-foreground hover:text-foreground">
         Withdraw
       </Link>
     </div>
@@ -668,7 +685,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
               <button
                 onClick={onPrimary}
                 disabled={primaryDisabled}
-                className="rounded-xl bg-gradient-to-br from-gold to-gold/70 px-7 py-3 text-[14.5px] font-extrabold text-gold-foreground shadow-lg disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-xl bg-win px-7 py-3 text-[13.5px] font-extrabold uppercase tracking-wider text-white shadow-md disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {primaryLabel}
               </button>
@@ -705,7 +722,7 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
             {(['method', 'confirm'] as const).map((s, i) => {
               const order = ['method', 'confirm'];
               const stepIdx = step === 'success' || step === 'waiting' ? 2 : step === 'amount' ? 0 : order.indexOf(step);
-              return <span key={s} className={`h-1 flex-1 rounded-full ${i <= stepIdx ? 'bg-gold' : 'bg-border'}`} />;
+              return <span key={s} className={`h-1 flex-1 rounded-full ${i <= stepIdx ? 'bg-secondary' : 'bg-border'}`} />;
             })}
           </div>
 
@@ -715,13 +732,13 @@ export function DepositModal({ open, onClose, initialAmount }: { open: boolean; 
             <button
               onClick={onPrimary}
               disabled={primaryDisabled}
-              className="w-full rounded-2xl bg-gradient-to-br from-gold to-gold/70 py-3.5 text-[15px] font-extrabold text-gold-foreground shadow-lg disabled:cursor-not-allowed disabled:opacity-40"
+              className="w-full rounded-xl bg-win py-3 text-[14px] font-extrabold uppercase tracking-wider text-white shadow-md disabled:cursor-not-allowed disabled:opacity-40"
             >
               {primaryLabel}
             </button>
             {showSecure && (
               <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
-                <BsShieldLockFill size={11} /> Secured with 256-bit SSL encryption
+                <BsShieldLockFill size={11} /> {gateway ? 'Payments processed securely by DisCHub' : 'Secured with 256-bit SSL encryption'}
               </p>
             )}
           </div>
