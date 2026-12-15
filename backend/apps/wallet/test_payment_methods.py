@@ -7,7 +7,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.wallet.models import LedgerEntry, PaymentMethod
-from apps.wallet.test_paynow import PAYNOW, _player
+from apps.wallet.test_dischub import DISCHUB, _player
 
 STUB = override_settings(PSP_PROVIDER='stub')
 
@@ -45,10 +45,10 @@ class OfferedMethodsTests(TestCase):
         ok = self.api.post('/api/wallet/deposit/', {'amount': '50', 'method': 'ecocash'}, format='json')
         self.assertEqual(ok.status_code, 201)
 
-    @PAYNOW
+    @DISCHUB
     def test_live_gateway_only_offers_what_it_can_process(self):
         codes = [m['code'] for m in self.api.get('/api/wallet/payment-methods/').data['deposit']]
-        self.assertEqual(codes, ['ecocash', 'onemoney', 'innbucks', 'card'])  # Paynow can't take USDT
+        self.assertEqual(codes, ['ecocash', 'innbucks', 'card'])  # DisCHub can't take OneMoney or USDT
         res = self.api.post('/api/wallet/deposit/', {'amount': '10', 'method': 'usdt'}, format='json')
         self.assertEqual(res.status_code, 400)
 

@@ -358,7 +358,7 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': 300.0,   # every 5 min
     },
     'wallet-sweep-pending-payments': {
-        # Paynow deposits whose callback never arrived (no-op unless PSP_PROVIDER=paynow).
+        # DisCHub deposits not yet confirmed (no-op unless PSP_PROVIDER=dischub).
         'task': 'apps.wallet.tasks.sweep_pending_payments',
         'schedule': 60.0,
     },
@@ -525,15 +525,16 @@ LOGGING = {
 # Payment & KYC provider selection
 # ---------------------------------------------------------------------------
 PSP_PROVIDER = os.environ.get('PSP_PROVIDER', 'stub')
-# Paynow (PSP_PROVIDER=paynow): EcoCash / OneMoney / InnBucks / card deposits.
-# The result and return URLs default to FRONTEND_URL (/api/wallet/paynow/result/
-# and /deposit/return). PAYNOW_AUTH_EMAIL is the merchant email Paynow requires
-# for mobile payments.
-PAYNOW_INTEGRATION_ID = os.environ.get('PAYNOW_INTEGRATION_ID', '')
-PAYNOW_INTEGRATION_KEY = os.environ.get('PAYNOW_INTEGRATION_KEY', '')
-PAYNOW_AUTH_EMAIL = os.environ.get('PAYNOW_AUTH_EMAIL', '')
-PAYNOW_RESULT_URL = os.environ.get('PAYNOW_RESULT_URL', '')
-PAYNOW_RETURN_URL = os.environ.get('PAYNOW_RETURN_URL', '')
+# DisCHub (PSP_PROVIDER=dischub): EcoCash, InnBucks and card deposits.
+# The admin console (Payment methods → Payment gateway) can set these instead.
+# DISCHUB_API_KEY: DisCHub dashboard → Gateway → Configurations → Generate.
+# DISCHUB_MERCHANT_EMAIL: the email of the DisCHub merchant account.
+# DISCHUB_RECIPIENT_NAME: the name players see on the EcoCash PIN prompt.
+# DISCHUB_CALLBACK_URL defaults to FRONTEND_URL + /api/wallet/dischub/callback/ (must be https).
+DISCHUB_API_KEY = os.environ.get('DISCHUB_API_KEY', '')
+DISCHUB_MERCHANT_EMAIL = os.environ.get('DISCHUB_MERCHANT_EMAIL', '')
+DISCHUB_RECIPIENT_NAME = os.environ.get('DISCHUB_RECIPIENT_NAME', '')
+DISCHUB_CALLBACK_URL = os.environ.get('DISCHUB_CALLBACK_URL', '')
 KYC_PROVIDER = os.environ.get('KYC_PROVIDER', 'stub')
 
 # ---------------------------------------------------------------------------

@@ -4,8 +4,8 @@ from django.db import models
 class PaymentMethod(models.Model):
     """A deposit option as players see it, edited from the admin console.
 
-    `code` ties the method to what the payment gateway can process (Paynow
-    takes ecocash/onemoney/innbucks/card), so a method the live gateway can't
+    `code` ties the method to what the payment gateway can process (DisCHub
+    takes ecocash/innbucks/card), so a method the live gateway can't
     take is never offered for deposits even if it's switched on — it can
     still be shown as a footer badge.
     """

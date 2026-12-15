@@ -375,7 +375,7 @@ function SettingsPanel({ view, onDone, onFail }: { view: BossView; onDone: (t: s
         <Field label="First day that counts" hint={view.settings.locked_start ? 'Fixed once a day has been shared.' : 'Days before it are never shared.'}>
           <TextInput type="date" value={start} disabled={view.settings.locked_start} onChange={(e) => setStart(e.target.value)} />
         </Field>
-        <Field label="Founder (weekly audit)" hint="Uploads the Paynow and payouts reports and signs each week off.">
+        <Field label="Founder (weekly audit)" hint="Uploads the DisCHub and payouts reports and signs each week off.">
           <Select value={founder} onChange={(e) => setFounder(e.target.value)}>
             <option value="">Wallet 1’s holder{!view.founder_set && view.founder ? ` (${view.founder.username})` : ''}</option>
             {view.superusers.map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}

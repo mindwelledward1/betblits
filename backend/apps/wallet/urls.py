@@ -3,7 +3,7 @@ from django.urls import path
 from .views import (
     AdminLedgerViewSet, AdminPaymentGatewayTestView, AdminPaymentGatewayView, AdminPaymentMethodViewSet,
     AdminDepositRefundView, AdminWalletRulesView, BonusProfitClaimView, AdminWithdrawalSettingsView, AdminWithdrawalsView, DepositView, LedgerView, MyWithdrawalsView, PaymentMethodsView,
-    PaymentStatusView, PaynowResultView, PSPWebhookView, WalletView, WithdrawQuoteView, WithdrawView,
+    PaymentStatusView, DischubCallbackView, PSPWebhookView, WalletView, WithdrawQuoteView, WithdrawView,
 )
 
 urlpatterns = [
@@ -22,7 +22,7 @@ urlpatterns = [
     path('admin/wallet-rules/', AdminWalletRulesView.as_view(), name='admin-wallet-rules'),
     path('admin/players/<int:pk>/deposit-refund/', AdminDepositRefundView.as_view(), name='admin-deposit-refund'),
     path('wallet/deposits/<str:reference>/', PaymentStatusView.as_view(), name='wallet-deposit-status'),
-    path('wallet/paynow/result/', PaynowResultView.as_view(), name='wallet-paynow-result'),
+    path('wallet/dischub/callback/', DischubCallbackView.as_view(), name='wallet-dischub-callback'),
     path('wallet/webhook/<str:provider>/', PSPWebhookView.as_view(), name='wallet-webhook'),
     path('admin/ledger/', AdminLedgerViewSet.as_view({'get': 'list'}), name='admin-ledger'),
     path('wallet/payment-methods/', PaymentMethodsView.as_view(), name='wallet-payment-methods'),

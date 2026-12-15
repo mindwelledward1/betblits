@@ -6,39 +6,41 @@ import { Badge, Btn, Field, Notice, Panel, TextInput, cx } from '@/components/co
 import { useAuth } from '@/lib/auth-context';
 import { authedRequest, useApi } from '@/lib/use-api';
 
-type Provider = 'paynow' | 'stub';
+type Provider = 'dischub' | 'stub';
 
 interface Gateway {
   provider: Provider;
   provider_setting: '' | Provider;
   server_provider: string;
-  paynow: {
-    integration_id: string;
+  dischub: {
     key_hint: string;
     key_set: boolean;
-    auth_email: string;
+    merchant_email: string;
+    recipient_name: string;
     configured: boolean;
-    from_server: { integration_id: boolean; integration_key: boolean; auth_email: boolean };
-    result_url: string;
-    return_url: string;
+    problem: string;
+    from_server: { api_key: boolean; merchant_email: boolean; recipient_name: boolean };
+    callback_url: string;
+    methods: string[];
   };
   updated_at: string | null;
   updated_by: string;
+  warning?: string;
 }
 
 const OPTIONS: { id: Provider; title: string; text: string; icon: typeof BsShieldCheck }[] = [
-  { id: 'paynow', title: 'Paynow', text: 'Real payments: EcoCash, OneMoney, InnBucks and cards, paid into your Paynow merchant account.', icon: BsShieldCheck },
+  { id: 'dischub', title: 'DisCHub', text: 'Real payments: EcoCash, InnBucks and Visa/Mastercard (ZimSwitch), paid into your DisCHub merchant account.', icon: BsShieldCheck },
   { id: 'stub', title: 'Test processor', text: 'Deposits credit instantly and no money moves. For demos and testing only.', icon: BsLightningCharge },
 ];
 
-/** Where deposits are processed, and the Paynow credentials. */
+/** Where deposits are processed, and the DisCHub settings. */
 export function GatewayPanel({ onChanged }: { onChanged: () => void }) {
   const { accessToken } = useAuth();
   const { data, refetch } = useApi<Gateway>('/admin/payment-gateway/');
   const [provider, setProvider] = useState<Provider>('stub');
-  const [integrationId, setIntegrationId] = useState('');
   const [key, setKey] = useState('');
   const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   const [notice, setNotice] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -46,15 +48,15 @@ export function GatewayPanel({ onChanged }: { onChanged: () => void }) {
   useEffect(() => {
     if (!data) return;
     setProvider(data.provider);
-    setIntegrationId(data.paynow.integration_id);
-    setEmail(data.paynow.auth_email);
+    setEmail(data.dischub.merchant_email);
+    setName(data.dischub.recipient_name);
     setKey('');
   }, [data]);
 
   if (!data) return <Panel title="Payment gateway"><div className="h-40 animate-pulse rounded-xl bg-muted/50" /></Panel>;
 
-  const pn = data.paynow;
-  const dirty = provider !== data.provider || integrationId !== pn.integration_id || email !== pn.auth_email || key !== '';
+  const dh = data.dischub;
+  const dirty = provider !== data.provider || email !== dh.merchant_email || name !== dh.recipient_name || key !== '';
 
   async function save() {
     if (!accessToken) return;
@@ -62,28 +64,29 @@ export function GatewayPanel({ onChanged }: { onChanged: () => void }) {
     if (toTest && !confirm('Switch to the test processor? Deposits will be credited WITHOUT taking any money. Only do this on a demo site.')) return;
     setBusy('save'); setNotice(null);
     const res = await authedRequest<Gateway>('PUT', '/admin/payment-gateway/', accessToken, {
-      provider, paynow_integration_id: integrationId, paynow_auth_email: email,
-      ...(key ? { paynow_integration_key: key } : {}), ...(toTest ? { confirm_test_mode: true } : {}),
+      provider, dischub_merchant_email: email.trim(), dischub_recipient_name: name.trim(),
+      ...(key.trim() ? { dischub_api_key: key.trim() } : {}), ...(toTest ? { confirm_test_mode: true } : {}),
     });
     setBusy(null);
     if (res.error) { setNotice({ tone: 'red', text: res.error }); return; }
-    setNotice({ tone: 'green', text: provider === 'paynow' ? 'Saved — deposits now go through Paynow.' : 'Saved.' });
+    if (res.data?.warning) setNotice({ tone: 'red', text: res.data.warning });
+    else setNotice({ tone: 'green', text: provider === 'dischub' ? 'Saved — deposits now go through DisCHub. Press “Test connection” to check the key.' : 'Saved.' });
     refetch(); onChanged();
   }
 
   async function test() {
     if (!accessToken) return;
     setBusy('test'); setNotice(null);
-    const res = await authedRequest<{ ok: boolean; error?: string; paynow_reference?: string }>('POST', '/admin/payment-gateway/test/', accessToken);
+    const res = await authedRequest<{ ok: boolean; error?: string; message?: string }>('POST', '/admin/payment-gateway/test/', accessToken);
     setBusy(null);
     if (res.error || !res.data) { setNotice({ tone: 'red', text: res.error ?? 'Test failed.' }); return; }
     setNotice(res.data.ok
-      ? { tone: 'green', text: `Paynow accepted the credentials (test checkout ${res.data.paynow_reference || 'created'} — nothing is charged).` }
-      : { tone: 'red', text: `Paynow said: ${res.data.error}` });
+      ? { tone: 'green', text: res.data.message ?? 'Connected.' }
+      : { tone: 'red', text: res.data.error ?? 'DisCHub did not accept the settings.' });
   }
 
-  async function copyResultUrl() {
-    try { await navigator.clipboard.writeText(pn.result_url); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
+  async function copyCallback() {
+    try { await navigator.clipboard.writeText(dh.callback_url); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
   }
 
   const fromServer = (on: boolean) => (on ? 'Currently taken from the server’s .env file — saving a value here overrides it.' : undefined);
@@ -92,8 +95,8 @@ export function GatewayPanel({ onChanged }: { onChanged: () => void }) {
     <Panel
       title="Payment gateway"
       description="Where player deposits are processed."
-      actions={data.provider === 'paynow'
-        ? <Badge tone="green" dot>Live: Paynow</Badge>
+      actions={data.provider === 'dischub'
+        ? (dh.configured ? <Badge tone="green" dot>Live: DisCHub</Badge> : <Badge tone="red" dot>DisCHub not set up — deposits refused</Badge>)
         : <Badge tone="gold" dot>Test processor — no real money</Badge>}
     >
       <div className="space-y-5">
@@ -128,31 +131,33 @@ export function GatewayPanel({ onChanged }: { onChanged: () => void }) {
           })}
         </div>
 
-        <div className={cx('space-y-4 rounded-2xl border border-border/70 p-4', provider !== 'paynow' && 'opacity-70')}>
+        <div className={cx('space-y-4 rounded-2xl border border-border/70 p-4', provider !== 'dischub' && 'opacity-70')}>
           <div className="flex items-center gap-2">
-            <p className="text-sm font-bold">Paynow credentials</p>
-            {pn.configured ? <Badge tone="green">Set</Badge> : <Badge tone="slate">Not set</Badge>}
+            <p className="text-sm font-bold">DisCHub settings</p>
+            {dh.configured ? <Badge tone="green">Set</Badge> : <Badge tone="slate">Not set</Badge>}
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">
-            From paynow.co.zw → Receive Payments → your integration. The key is stored securely and never shown again.
+            From dischub.co.zw → Gateway → Configurations → Generate. The key is stored securely and never shown again.
           </p>
+          {!dh.configured && dh.problem && <p className="text-xs font-semibold text-live">{dh.problem}</p>}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Integration ID" hint={fromServer(pn.from_server.integration_id)}>
-              <TextInput inputMode="numeric" value={integrationId} onChange={(e) => setIntegrationId(e.target.value.replace(/\D/g, ''))} placeholder="12345" />
+            <Field label="API key" hint={dh.key_set ? `Saved key ${dh.key_hint}. ${dh.from_server.api_key ? 'From the server’s .env file. ' : ''}Paste a new one to replace it.` : undefined} className="sm:col-span-2">
+              <TextInput type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={dh.key_set ? dh.key_hint : 'Paste the DisCHub API key'} />
             </Field>
-            <Field label="Integration Key" hint={pn.key_set ? `Saved key ${pn.key_hint}. ${pn.from_server.integration_key ? 'From the server’s .env file. ' : ''}Paste a new one to replace it.` : undefined}>
-              <TextInput type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={pn.key_set ? pn.key_hint : 'Paste the integration key'} />
+            <Field label="Merchant email" hint={fromServer(dh.from_server.merchant_email) ?? 'Exactly the email you log in to DisCHub with. DisCHub rejects payments if it doesn’t match.'}>
+              <TextInput type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
             </Field>
-            <Field label="Merchant email" hint={fromServer(pn.from_server.auth_email) ?? 'The email on your Paynow account — needed for EcoCash, OneMoney and InnBucks.'} className="sm:col-span-2">
-              <TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="payments@betblits.com" />
+            <Field label="Name on the EcoCash prompt" hint={fromServer(dh.from_server.recipient_name) ?? 'What players see when they approve an EcoCash payment. Empty: your site name.'}>
+              <TextInput value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="BetBlits" />
             </Field>
           </div>
-          <Field label="Result URL" hint="Paste this into the result URL setting of your Paynow integration so payments are confirmed even if the player closes the page.">
+          <Field label="Callback URL" hint="Sent to DisCHub automatically with card payments, so they're confirmed even if the player closes the page. Every payment is double-checked with DisCHub before a wallet is credited.">
             <div className="flex gap-2">
-              <TextInput readOnly value={pn.result_url} className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
-              <Btn type="button" icon={BsClipboard} onClick={copyResultUrl}>{copied ? 'Copied' : 'Copy'}</Btn>
+              <TextInput readOnly value={dh.callback_url} className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
+              <Btn type="button" icon={BsClipboard} onClick={copyCallback}>{copied ? 'Copied' : 'Copy'}</Btn>
             </div>
           </Field>
+          <p className="text-xs text-muted-foreground">DisCHub takes: EcoCash (PIN prompt), InnBucks (code or QR in the app) and Visa/Mastercard. OneMoney is not available through DisCHub.</p>
         </div>
 
         {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
@@ -163,7 +168,7 @@ export function GatewayPanel({ onChanged }: { onChanged: () => void }) {
               Last changed by {data.updated_by}{data.updated_at ? ` · ${new Date(data.updated_at).toLocaleString()}` : ''}
             </span>
           )}
-          <Btn icon={BsPlug} onClick={test} busy={busy === 'test'} disabled={!pn.configured || dirty}
+          <Btn icon={BsPlug} onClick={test} busy={busy === 'test'} disabled={!dh.configured || dirty}
             title={dirty ? 'Save first, then test' : undefined}>
             Test connection
           </Btn>

@@ -17,7 +17,7 @@ chat stake limits and the chat PIN.
     YES [PIN] · NO
     BALANCE · TICKETS
     BOOK · CODE ABC123        save the slip as a booking code / load one
-    DEPOSIT 10 [ECOCASH|ONEMONEY|INNBUCKS] [0771234567]
+    DEPOSIT 10 [ECOCASH|INNBUCKS] [0771234567]
     LINK 123456 · STOP
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ PIN_TRIES = 3
 SITE_PATH = 'Account → WhatsApp betting'
 PICK = re.compile(r'^(1X|12|X2|1|X|2|GG|NG|[OU]\d+(?:\.\d+)?)$')
 WALLETS = {'DEP': 'deposit', 'DEPOSIT': 'deposit', 'WIN': 'winnings', 'WINNINGS': 'winnings', 'BONUS': 'bonus'}
-METHODS = {'ECOCASH': 'ecocash', 'ONEMONEY': 'onemoney', 'INNBUCKS': 'innbucks'}
+METHODS = {'ECOCASH': 'ecocash', 'INNBUCKS': 'innbucks'}
 MENU_BUTTONS = ['GAMES', 'LIVE', 'SLIP']
 # Buttons as [command, label]: the label is what the player sees, the command is what a tap sends.
 ADD_MORE = ['GAMES', '➕ Add more']
@@ -1408,14 +1408,14 @@ class Conversation(MenuMixin, SignInMixin):
             return r
         if not self.cfg.allow_deposits:
             return [_reply('Deposits through WhatsApp are paused. Please deposit on the website.')]
-        from apps.wallet import payments, paynow
+        from apps.wallet import payments
         try:
             amount = Decimal(args[0].lstrip('$')).quantize(Decimal('0.01'))
             if amount <= 0:
                 raise InvalidOperation
         except (IndexError, InvalidOperation):
             return [_reply('Send DEPOSIT and the amount, e.g. DEPOSIT 10 (EcoCash to this number), '
-                           'or DEPOSIT 10 ONEMONEY 0712345678.')]
+                           'or DEPOSIT 10 INNBUCKS 0712345678.')]
         method, phone = 'ecocash', self.address
         for w in args[1:]:
             if w in METHODS:
@@ -1435,7 +1435,7 @@ class Conversation(MenuMixin, SignInMixin):
                                          currency=wallet_services.get_balance_dto(player.id).currency)
         except ValueError as exc:
             return [_reply(f'⚠️ {exc}')]
-        except paynow.PaynowError as exc:
+        except payments.GatewayError as exc:
             return [_reply(f'⚠️ The payment could not be started: {exc}')]
         channel, address, ref = self.channel, self.address, txn.reference
 

@@ -31,7 +31,7 @@ def report_ticket(channel: str, address: str, kind: str, obj_id: int) -> None:
 
 @shared_task(name='apps.chatbot.tasks.report_deposit')
 def report_deposit(channel: str, address: str, reference: str, tries: int = 0) -> None:
-    """Check a chat deposit with Paynow and say when it's in (or failed)."""
+    """Check a chat deposit with DisCHub and say when it's in (or failed)."""
     from apps.wallet import payments
     from apps.wallet.models import PaymentTransaction
     from . import services

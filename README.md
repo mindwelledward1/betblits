@@ -80,7 +80,7 @@ Only Nginx publishes ports (80 and 443). Every other service is reachable only o
 
 **Background services:** Celery handles scheduled and async work (odds sync, settlement, payouts, notifications). A dedicated `jet` service runs the Aviator rounds. Run exactly one `jet` instance.
 
-**Integrations:** API-Football (fixtures and odds), Paynow and Stripe (payments, set with `PSP_PROVIDER`), Onfido (KYC), WhatsApp Cloud API, Cloudflare (real client IPs).
+**Integrations:** API-Football (fixtures and odds), DisCHub (EcoCash, InnBucks and card deposits, set with `PSP_PROVIDER=dischub` or in Admin → Payment methods), Onfido (KYC), WhatsApp Cloud API, Cloudflare (real client IPs).
 
 ## Requirements
 
@@ -108,7 +108,7 @@ Main settings:
 | Database and cache | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_URL`, `CELERY_*` |
 | Email | `EMAIL_*`, `DEFAULT_FROM_EMAIL` |
 | Sportsbook | `API_FOOTBALL_KEY`, `SPORTSBOOK_*` |
-| Payments | `PSP_PROVIDER`, `PAYNOW_*` |
+| Payments | `PSP_PROVIDER`, `DISCHUB_API_KEY`, `DISCHUB_MERCHANT_EMAIL`, `DISCHUB_RECIPIENT_NAME` |
 | Affiliates | `AFFILIATE_*` |
 | Access | `BLOCKED_COUNTRIES` |
 

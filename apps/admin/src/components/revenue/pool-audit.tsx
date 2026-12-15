@@ -327,7 +327,7 @@ function Cosign({ a, onChanged }: { a: Audit; onChanged: (n: Tone) => void }) {
 }
 
 /** The deadline is midnight at the end of Tuesday: show it as that Tuesday. */
-/** Optional record for any finished week: the founder submits Paynow's report, the payouts statement and the
+/** Optional record for any finished week: the founder submits DisCHub's report, the payouts statement and the
  *  pool's real balance; every partner co-signs. Nothing is due and an unaudited week locks nothing. */
 export function WeeklyAudits() {
   const { data, refetch } = useApi<AuditsView>('/admin/revenue-share/audits/');
@@ -337,7 +337,7 @@ export function WeeklyAudits() {
 
   return (
     <Panel title="Weekly pool audit (optional)"
-      description={`Optional: audit any finished week (Monday to Sunday) when you want a signed record. ${data?.founder ?? 'The founder'} uploads Paynow’s report of money received and the EcoCash/bank statement of money paid to players, and states what the pool actually holds. Every line is matched against the platform, then every partner (${data?.signers.join(', ') ?? '…'}) co-signs or disputes. Nothing is due and an unaudited week locks nothing.`}>
+      description={`Optional: audit any finished week (Monday to Sunday) when you want a signed record. ${data?.founder ?? 'The founder'} uploads DisCHub’s report of money received and the EcoCash/bank statement of money paid to players, and states what the pool actually holds. Every line is matched against the platform, then every partner (${data?.signers.join(', ') ?? '…'}) co-signs or disputes. Nothing is due and an unaudited week locks nothing.`}>
       {notice && <div className="mb-4"><Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice></div>}
       {!data ? <div className="h-24 animate-pulse rounded-xl bg-muted/30" /> : data.audits.length === 0 ? (
         <EmptyState icon={BsShieldCheck} title="No finished weeks yet">A week can be audited once it has ended.</EmptyState>
@@ -370,8 +370,8 @@ export function WeeklyAudits() {
                       ))}
                     </div>
                     <div className="grid gap-3 lg:grid-cols-2">
-                      <ReportSlot week={a.week_start} kind="paynow" title="Paynow — money received"
-                        help={`Paynow’s transactions export for the week. Platform: ${s.deposits.count} payments, ${money(s.deposits.total)}.`}
+                      <ReportSlot week={a.week_start} kind="paynow" title="DisCHub — money received"
+                        help={`DisCHub’s transactions export for the week. Platform: ${s.deposits.count} payments, ${money(s.deposits.total)}.`}
                         result={a.paynow} hasFile={a.paynow_file} canEdit={editable} onChanged={changed} />
                       <ReportSlot week={a.week_start} kind="payouts" title="Payouts — money sent to players"
                         help={`The EcoCash / bank statement of payments to players. Platform: ${s.payouts.count} withdrawals, ${money(s.payouts.sent)} to send after ${money(s.payouts.fees)} fees.`}

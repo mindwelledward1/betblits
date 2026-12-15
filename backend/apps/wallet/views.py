@@ -1,6 +1,7 @@
 """wallet transport — balance, ledger history, deposit, and withdrawal."""
 from __future__ import annotations
 
+import logging
 import uuid
 from decimal import Decimal, InvalidOperation
 
@@ -13,10 +14,12 @@ from rest_framework.views import APIView
 
 from apps.accounts import services as accounts_services
 
-from . import bonus, paynow, payments
+from . import bonus, dischub, payments
 from . import psp as psp_registry
 from . import services
 from .models import LedgerEntry, PaymentGateway, PaymentMethod, PaymentTransaction
+logger = logging.getLogger(__name__)
+
 from .serializers import (
     AdminLedgerEntrySerializer, AdminPaymentMethodSerializer, LedgerEntrySerializer, PaymentMethodSerializer,
 )
@@ -88,7 +91,7 @@ class WalletView(APIView):
             'bonus_locked': str(bonus['locked']), 'wagering_remaining': str(bonus['wagering_remaining']),
             'deposit_methods': payments.deposit_methods(),
             'payment_methods': PaymentMethodSerializer(payments.offered_methods(), many=True).data,
-            'deposit_gateway': 'paynow' if payments.gateway_enabled() else 'stub',
+            'deposit_gateway': payments.active_provider(),
         })
 
 
@@ -146,7 +149,7 @@ class DepositView(APIView):
             return Response({'detail': str(exc), 'code': 'promo_code'}, status=status.HTTP_400_BAD_REQUEST)
         idempotency_key = request.data.get('idempotency_key') or f'deposit:req:{uuid.uuid4()}'
         # The stub gateway records a payment too, so the deposit carries its
-        # promo code exactly like a Paynow one.
+        # promo code exactly like a DisCHub one.
         txn = PaymentTransaction.objects.create(
             reference=f'STUB{uuid.uuid4().hex[:16].upper()}', player_id=player.id, provider='stub',
             method=str(request.data.get('method', '') or 'stub')[:20], amount=amount, promo_code=promo_code,
@@ -168,9 +171,9 @@ class DepositView(APIView):
 
 
     def _start_gateway_deposit(self, request, player, amount):
-        """Paynow: the money moves on the player's phone (or Paynow's card page),
-        so this only starts the payment; the wallet is credited when Paynow
-        confirms it (see payments.apply_status)."""
+        """DisCHub: the money moves on the player's phone, the InnBucks app or
+        DisCHub's card page, so this only starts the payment; the wallet is
+        credited when DisCHub confirms it (see payments.apply_status)."""
         dto = services.get_balance_dto(player.id)
         try:
             txn = payments.start_deposit(
@@ -180,7 +183,7 @@ class DepositView(APIView):
             )
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except paynow.PaynowError as exc:
+        except payments.GatewayError as exc:
             return Response({'detail': f'Payment could not be started: {exc}'}, status=status.HTTP_502_BAD_GATEWAY)
         return Response(_payment_payload(txn), status=status.HTTP_202_ACCEPTED)
 
@@ -190,13 +193,16 @@ def _payment_payload(txn: PaymentTransaction, balance=None) -> dict:
         'reference': txn.reference, 'status': txn.status, 'method': txn.method,
         'amount': str(txn.amount), 'currency': txn.currency,
         'instructions': txn.instructions, 'redirect_url': txn.redirect_url,
+        # Card: DisCHub's card page, shown inside the deposit screen.
+        'embed_url': txn.redirect_url if txn.method == 'card' and txn.status == PaymentTransaction.Status.PENDING else '',
+        'qr_code': txn.qr_code if txn.status == PaymentTransaction.Status.PENDING else '',
         **({'balance': str(balance)} if balance is not None else {}),
     }
 
 
 class PaymentStatusView(APIView):
     """GET /api/wallet/deposits/<reference>/ — a gateway deposit's status. While
-    pending it re-asks Paynow, so the deposit screen can poll this."""
+    pending it re-asks DisCHub, so the deposit screen can poll this."""
 
     def get(self, request, reference: str):
         player, err = _get_player_or_404(request)
@@ -210,19 +216,22 @@ class PaymentStatusView(APIView):
         return Response(_payment_payload(txn, balance))
 
 
-class PaynowResultView(APIView):
-    """POST /api/wallet/paynow/result/ — Paynow's server-to-server status
-    callback. Unauthenticated by design: the message is signed with our
-    integration key and rejected unless the hash verifies."""
+class DischubCallbackView(APIView):
+    """POST /api/wallet/dischub/callback/ — DisCHub's notice that a card
+    payment finished. Unauthenticated by design, and DisCHub doesn't sign it,
+    so nothing in it is trusted: we only take the order id and ask DisCHub for
+    that order's status with our API key (payments.handle_callback)."""
     permission_classes = [AllowAny]
     authentication_classes = []
     throttle_classes = []
 
     def post(self, request):
+        data = request.data if hasattr(request.data, 'get') else {}
+        order_id = data.get('order_id') or request.query_params.get('order_id') or ''
         try:
-            payments.handle_result(request.body)
-        except paynow.PaynowError:
-            return Response({'detail': 'invalid message'}, status=status.HTTP_400_BAD_REQUEST)
+            payments.handle_callback(str(order_id))
+        except Exception:  # noqa: BLE001 — never make DisCHub retry on our error; the sweep re-checks
+            logger.exception('dischub callback for %r failed', order_id)
         return Response({'detail': 'ok'})
 
 
@@ -657,8 +666,8 @@ class AdminPaymentMethodViewSet(viewsets.ModelViewSet):
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
         response.data = {
-            'gateway': 'paynow' if payments.gateway_enabled() else 'stub',
-            'gateway_methods': list(paynow.METHODS),
+            'gateway': payments.active_provider(),
+            'gateway_methods': list(dischub.METHODS),
             'results': response.data,
         }
         return response
@@ -671,26 +680,28 @@ def _key_hint(key: str) -> str:
 def _gateway_summary() -> dict:
     from django.conf import settings as dj
     saved = PaymentGateway.load()
-    cfg = paynow.get_config()
+    cfg = dischub.get_config()
+    server = getattr(dj, 'PSP_PROVIDER', 'stub')
     return {
         'provider': payments.active_provider(),
         # '' = the admin hasn't chosen; the server's PSP_PROVIDER applies.
         'provider_setting': saved.provider,
-        'server_provider': getattr(dj, 'PSP_PROVIDER', 'stub'),
-        'paynow': {
-            'integration_id': cfg.integration_id,
-            'key_hint': _key_hint(cfg.integration_key),
-            'key_set': bool(cfg.integration_key),
-            'auth_email': cfg.auth_email,
-            'configured': paynow.is_configured(),
+        'server_provider': 'stub' if server == 'stub' else 'dischub',
+        'dischub': {
+            'key_hint': _key_hint(cfg.api_key),
+            'key_set': bool(cfg.api_key),
+            'merchant_email': cfg.merchant_email,
+            'recipient_name': cfg.recipient_name,
+            'configured': dischub.is_configured(),
+            'problem': dischub.config_problem(cfg),
             # Where each value comes from: saved here, or the server environment.
             'from_server': {
-                'integration_id': not saved.paynow_integration_id and bool(cfg.integration_id),
-                'integration_key': not saved.paynow_integration_key and bool(cfg.integration_key),
-                'auth_email': not saved.paynow_auth_email and bool(cfg.auth_email),
+                'api_key': not saved.dischub_api_key and bool(cfg.api_key),
+                'merchant_email': not saved.dischub_merchant_email and bool(cfg.merchant_email),
+                'recipient_name': not saved.dischub_recipient_name and bool(cfg.recipient_name),
             },
-            'result_url': cfg.result_url,
-            'return_url': cfg.return_url,
+            'callback_url': cfg.callback_url,
+            'methods': list(dischub.METHODS),
         },
         'updated_at': saved.updated_at,
         'updated_by': saved.updated_by_username,
@@ -698,15 +709,14 @@ def _gateway_summary() -> dict:
 
 
 class AdminPaymentGatewayView(APIView):
-    """GET/PUT /api/admin/payment-gateway/ — the live gateway and the Paynow
-    credentials. The key is write-only: reads show its last four characters."""
+    """GET/PUT /api/admin/payment-gateway/ — the live gateway and the DisCHub
+    settings. The API key is write-only: reads show its last four characters."""
     permission_classes = [IsAdminUser]
 
     def get(self, request):
         return Response(_gateway_summary())
 
     def put(self, request):
-        from django.conf import settings as dj
         from django.core.exceptions import ValidationError
         from django.core.validators import validate_email
         saved = PaymentGateway.load()
@@ -715,23 +725,22 @@ class AdminPaymentGatewayView(APIView):
         def bad(detail):
             return Response({'detail': detail}, status=status.HTTP_400_BAD_REQUEST)
 
-        if 'paynow_integration_id' in data:
-            value = str(data.get('paynow_integration_id') or '').strip()
-            if value and not value.isdigit():
-                return bad('The Integration ID is a number, e.g. 12345.')
-            saved.paynow_integration_id = value[:20]
         if data.get('clear_key'):
-            saved.paynow_integration_key = ''
-        elif (key := str(data.get('paynow_integration_key') or '').strip()):
-            saved.paynow_integration_key = key[:100]
-        if 'paynow_auth_email' in data:
-            email = str(data.get('paynow_auth_email') or '').strip()
+            saved.dischub_api_key = ''
+        elif (key := str(data.get('dischub_api_key') or '').strip()):
+            if len(key) > 200 or any(ch.isspace() for ch in key):
+                return bad('That doesn\'t look like a DisCHub API key. Copy it again from DisCHub → Gateway → Configurations.')
+            saved.dischub_api_key = key
+        if 'dischub_merchant_email' in data:
+            email = str(data.get('dischub_merchant_email') or '').strip()
             if email:
                 try:
                     validate_email(email)
                 except ValidationError:
-                    return bad('Enter a valid merchant email.')
-            saved.paynow_auth_email = email
+                    return bad('Enter a valid merchant email: the one you log in to DisCHub with.')
+            saved.dischub_merchant_email = email
+        if 'dischub_recipient_name' in data:
+            saved.dischub_recipient_name = str(data.get('dischub_recipient_name') or '').strip()[:100]
         if 'provider' in data:
             provider = str(data.get('provider') or '')
             if provider not in PaymentGateway.Provider.values:
@@ -742,29 +751,26 @@ class AdminPaymentGatewayView(APIView):
                 return bad('Switching to the test processor credits deposits without taking any money. Confirm to continue.')
             saved.provider = provider
 
-        effective = saved.provider or getattr(dj, 'PSP_PROVIDER', 'stub')
-        has_id = saved.paynow_integration_id or getattr(dj, 'PAYNOW_INTEGRATION_ID', '')
-        has_key = saved.paynow_integration_key or getattr(dj, 'PAYNOW_INTEGRATION_KEY', '')
-        if effective == 'paynow' and not (has_id and has_key):
-            return bad('Paynow needs its Integration ID and Integration Key before it can take payments.')
-
         saved.updated_by_username = request.user.get_username()[:150]
         saved.save()
+        if payments.gateway_enabled() and (problem := dischub.config_problem()):
+            # Saved (so the operator can fill the rest in), but say deposits are refused until then.
+            accounts_services.audit(None, 'payment_settings', request, provider=payments.active_provider(),
+                                    key_changed=bool(data.get('dischub_api_key') or data.get('clear_key')))
+            return Response({**_gateway_summary(), 'warning': f'Saved. Deposits are refused until this is fixed: {problem}'})
         accounts_services.audit(None, 'payment_settings', request, provider=payments.active_provider(),
-                                key_changed=bool(data.get('paynow_integration_key') or data.get('clear_key')))
+                                key_changed=bool(data.get('dischub_api_key') or data.get('clear_key')))
         return Response(_gateway_summary())
 
 
 class AdminPaymentGatewayTestView(APIView):
-    """POST /api/admin/payment-gateway/test/ — check the Paynow credentials by
-    starting a $1 checkout nobody pays (no money moves)."""
+    """POST /api/admin/payment-gateway/test/ — check the DisCHub API key and
+    merchant email without creating a payment (no money moves)."""
     permission_classes = [IsAdminUser]
 
     def post(self, request):
-        if not paynow.is_configured():
-            return Response({'ok': False, 'error': 'Add the Integration ID and key first.'})
         try:
-            ref = paynow.check_credentials()
-        except paynow.PaynowError as exc:
+            message = dischub.check_credentials()
+        except dischub.DischubError as exc:
             return Response({'ok': False, 'error': str(exc)})
-        return Response({'ok': True, 'paynow_reference': ref})
+        return Response({'ok': True, 'message': message})

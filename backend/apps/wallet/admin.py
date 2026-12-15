@@ -26,7 +26,7 @@ class LedgerEntryAdmin(admin.ModelAdmin):
 
 @admin.register(PaymentTransaction)
 class PaymentTransactionAdmin(admin.ModelAdmin):
-    # Gateway deposits; the wallet credit is in the ledger (reference psp:paynow:<reference>).
+    # Gateway deposits; the wallet credit is in the ledger (reference psp:dischub:<reference>).
     list_display = ('reference', 'player_id', 'method', 'amount', 'currency', 'status', 'provider_status', 'created_at')
     list_filter = ('status', 'method', 'provider')
     search_fields = ('reference', 'provider_ref', 'phone', 'player_id')
