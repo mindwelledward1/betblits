@@ -69,6 +69,14 @@ export const SPORTS = [
   { id: 'baseball', label: 'Baseball' },
   { id: 'athletics', label: 'Athletics' },
   { id: 'esports', label: 'Esports' },
+  { id: 'ice_hockey', label: 'Ice Hockey' },
+  { id: 'volleyball', label: 'Volleyball' },
+  { id: 'handball', label: 'Handball' },
+  { id: 'rugby', label: 'Rugby' },
+  { id: 'cricket', label: 'Cricket' },
+  { id: 'table_tennis', label: 'Table Tennis' },
+  { id: 'darts', label: 'Darts' },
+  { id: 'american_football', label: 'American Football' },
 ];
 
 /** api-football style status codes an operator can set by hand. */

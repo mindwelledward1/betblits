@@ -10,7 +10,7 @@ import { useShell } from '@/lib/shell-context';
 import { useAuth } from '@/lib/auth-context';
 import { config } from '@/lib/config';
 
-const SPORTS: { id: string; label: string; emoji: string }[] = [
+export const SPORTS: { id: string; label: string; emoji: string }[] = [
   { id: 'football', label: 'Football', emoji: '⚽' },
   { id: 'basketball', label: 'Basketball', emoji: '🏀' },
   { id: 'tennis', label: 'Tennis', emoji: '🎾' },
@@ -19,6 +19,14 @@ const SPORTS: { id: string; label: string; emoji: string }[] = [
   { id: 'baseball', label: 'Baseball', emoji: '⚾' },
   { id: 'athletics', label: 'Athletics', emoji: '🏃' },
   { id: 'esports', label: 'eSports', emoji: '🎮' },
+  { id: 'ice_hockey', label: 'Ice Hockey', emoji: '🏒' },
+  { id: 'volleyball', label: 'Volleyball', emoji: '🏐' },
+  { id: 'handball', label: 'Handball', emoji: '🤾' },
+  { id: 'rugby', label: 'Rugby', emoji: '🏉' },
+  { id: 'cricket', label: 'Cricket', emoji: '🏏' },
+  { id: 'table_tennis', label: 'Table Tennis', emoji: '🏓' },
+  { id: 'darts', label: 'Darts', emoji: '🎯' },
+  { id: 'american_football', label: 'American Football', emoji: '🏈' },
 ];
 
 // Matches per sport, fetched once and kept for a few minutes while the site is open.

@@ -13,6 +13,14 @@ class Event(models.Model):
         BASEBALL = 'baseball', 'Baseball'
         ATHLETICS = 'athletics', 'Athletics'
         ESPORTS = 'esports', 'Esports'
+        ICE_HOCKEY = 'ice_hockey', 'Ice Hockey'
+        VOLLEYBALL = 'volleyball', 'Volleyball'
+        HANDBALL = 'handball', 'Handball'
+        RUGBY = 'rugby', 'Rugby'
+        CRICKET = 'cricket', 'Cricket'
+        TABLE_TENNIS = 'table_tennis', 'Table Tennis'
+        DARTS = 'darts', 'Darts'
+        AMERICAN_FOOTBALL = 'american_football', 'American Football'
 
     name = models.CharField(max_length=200)
     sport = models.CharField(max_length=20, choices=Sport.choices, default=Sport.FOOTBALL, db_index=True)

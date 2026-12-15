@@ -18,6 +18,14 @@ export const SEO_SPORTS: { id: string; label: string; blurb: string }[] = [
   { id: 'baseball', label: 'Baseball', blurb: 'MLB and international baseball' },
   { id: 'athletics', label: 'Athletics', blurb: 'track and field events' },
   { id: 'esports', label: 'Esports', blurb: 'CS2, Dota 2, League of Legends and more' },
+  { id: 'ice_hockey', label: 'Ice Hockey', blurb: 'NHL, KHL and ice hockey worldwide' },
+  { id: 'volleyball', label: 'Volleyball', blurb: 'volleyball leagues and internationals' },
+  { id: 'handball', label: 'Handball', blurb: 'EHF Champions League and more' },
+  { id: 'rugby', label: 'Rugby', blurb: 'rugby union and league' },
+  { id: 'cricket', label: 'Cricket', blurb: 'Tests, ODIs and T20 leagues' },
+  { id: 'table_tennis', label: 'Table Tennis', blurb: 'table tennis tournaments' },
+  { id: 'darts', label: 'Darts', blurb: 'PDC darts and more' },
+  { id: 'american_football', label: 'American Football', blurb: 'NFL and college football' },
 ];
 
 export const sportLabel = (id?: string | null) => SEO_SPORTS.find((s) => s.id === id)?.label;
