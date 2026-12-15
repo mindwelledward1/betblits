@@ -7,6 +7,8 @@ export interface SiteIdentity {
   license_text: string;
   /** Digits only, with country code; blank hides the WhatsApp support button. */
   whatsapp_number: string;
+  /** WhatsApp group/channel invite link; blank hides the "Join our WhatsApp group" button. */
+  whatsapp_group_url: string;
 }
 
 export const DEFAULT_IDENTITY: SiteIdentity = {
@@ -15,6 +17,7 @@ export const DEFAULT_IDENTITY: SiteIdentity = {
   logo_url: '',
   license_text: '',
   whatsapp_number: '',
+  whatsapp_group_url: '',
 };
 
 /**
@@ -33,6 +36,7 @@ export async function fetchSiteIdentity(): Promise<SiteIdentity> {
       // Blank on purpose until the operator enters a licence they actually hold.
       license_text: data.license_text ?? '',
       whatsapp_number: data.whatsapp_number ?? '',
+      whatsapp_group_url: data.whatsapp_group_url ?? '',
     };
   } catch {
     return DEFAULT_IDENTITY;

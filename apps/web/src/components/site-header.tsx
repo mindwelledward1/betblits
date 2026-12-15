@@ -7,7 +7,8 @@ import {
   FaUser, FaSignOutAlt, FaWallet, FaBell, FaIdCard, FaShieldAlt, FaChevronDown, FaGift, FaHandshake,
 } from 'react-icons/fa';
 import {
-  BsArrowLeftRight, BsCashStack, BsClockHistory, BsList, BsPlusCircle, BsReceipt, BsSearch, BsTicketPerforated,
+  BsArrowLeftRight, BsCashStack, BsClockHistory, BsEnvelope, BsHeadset, BsList, BsPerson, BsPlusCircle, BsReceipt, BsSearch,
+  BsTicketPerforated,
 } from 'react-icons/bs';
 import type { IconType } from 'react-icons';
 import { useAuth } from '@/lib/auth-context';
@@ -21,6 +22,7 @@ import { useRailOpen } from '@/components/bet-rail';
 import { useBetslip } from '@/lib/betslip-context';
 import { SettingsMenu } from '@/components/settings-menu';
 import { DepositModal } from '@/components/deposit-modal';
+import { useWhatsAppSupport } from '@/components/whatsapp-support';
 
 interface Wallet {
   balance?: string;
@@ -52,6 +54,53 @@ function formatBalance(balance?: string): string {
   if (balance == null) return '—';
   const n = Number(balance);
   return Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : balance;
+}
+
+/** "$1.00" for dollars, "ZWG 1.00" for other currencies: the phone header's balance pill. */
+function shortBalance(wallet: Wallet | null): string {
+  const amount = formatBalance(wallet?.balance);
+  const cur = wallet?.currency ?? '';
+  if (amount === '—') return amount;
+  return cur === 'USD' || cur === '' ? `$${amount}` : `${cur} ${amount}`;
+}
+
+/**
+ * Phones: Deposit, the balance (green), support, inbox — then the account button.
+ * Desktop keeps the wallet box (WalletControl).
+ */
+function MobileAccountBar({ wallet, unreadCount, onDeposit }: { wallet: Wallet | null; unreadCount: number; onDeposit: () => void }) {
+  const support = useWhatsAppSupport();
+  const smallIcon = 'relative flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-foreground transition-colors active:bg-muted';
+  return (
+    <div className="flex min-w-0 items-center gap-1 lg:hidden">
+      <button
+        onClick={onDeposit}
+        className="flex h-9 shrink-0 items-center rounded-xl border-2 border-foreground px-2.5 text-[13px] font-extrabold text-foreground transition-colors active:bg-muted min-[400px]:px-3"
+      >
+        Deposit
+      </button>
+      <Link
+        href="/account/wallet"
+        aria-label="Balance"
+        className="flex h-9 min-w-0 items-center rounded-xl bg-win px-2.5 text-[13px] font-extrabold tabular-nums text-win-foreground"
+      >
+        <span className="truncate">{shortBalance(wallet)}</span>
+      </Link>
+      {support ? (
+        <a href={support} target="_blank" rel="noopener noreferrer" aria-label="Support" className={`${smallIcon} max-[369px]:hidden`}>
+          <BsHeadset size={19} />
+        </a>
+      ) : (
+        <Link href="/livechat" aria-label="Support" className={`${smallIcon} max-[369px]:hidden`}>
+          <BsHeadset size={19} />
+        </Link>
+      )}
+      <Link href="/account/notifications" aria-label="Messages" className={`${smallIcon} max-[339px]:hidden`}>
+        <BsEnvelope size={19} />
+        {unreadCount > 0 && <span className="absolute right-0.5 top-1 h-2.5 w-2.5 rounded-full border-2 border-sidebar bg-live" />}
+      </Link>
+    </div>
+  );
 }
 
 const iconBtn =
@@ -159,13 +208,16 @@ function UserMenu({ username, unreadCount, onLogout, onDeposit, wallet }: {
         onClick={() => setOpen((v) => !v)}
         aria-label="Account menu"
         aria-expanded={open}
-        className="flex h-10 items-center gap-1.5 rounded-xl pl-0.5 pr-1 transition-colors hover:bg-muted sm:pr-2"
+        className="flex h-10 items-center gap-1.5 rounded-xl transition-colors lg:pl-0.5 lg:pr-2 lg:hover:bg-muted"
       >
-        <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[#0B3BB8] text-sm font-black text-white">
-          {username[0]?.toUpperCase() ?? '?'}
-          {unreadCount > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-sidebar bg-live sm:hidden" />}
+        {/* Phones: a round account button; desktop: the initial in a rounded square. */}
+        <span className="relative flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-background ring-2 ring-secondary/25 lg:hidden">
+          <BsPerson size={20} />
         </span>
-        <FaChevronDown size={9} className={`hidden text-muted-foreground transition-transform sm:block ${open ? 'rotate-180' : ''}`} />
+        <span className="relative hidden h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[#0B3BB8] text-sm font-black text-white lg:flex">
+          {username[0]?.toUpperCase() ?? '?'}
+        </span>
+        <FaChevronDown size={9} className={`hidden text-muted-foreground transition-transform lg:block ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <Portal>
@@ -322,19 +374,20 @@ export function SiteHeader() {
           <div className={onAuthPage ? '' : 'lg:hidden'}>
             {/* The wordmark shows on every screen (a little smaller on the narrowest
                 phones); search lives in the bottom bar on phones, leaving room for it. */}
-            <Logo imgClassName="h-9 max-[389px]:h-7 sm:h-10" />
+            <Logo imgClassName="h-8 max-[389px]:h-6 sm:h-10" />
           </div>
 
           <SearchTrigger />
 
-          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <SlipToggle />
             {isLoading ? (
               <div className="h-10 w-40 animate-pulse rounded-xl bg-muted" />
             ) : user ? (
               <>
-                <WalletControl wallet={wallet} onDeposit={() => setDepositOpen(true)} />
-                <Link href="/account/notifications" aria-label="Notifications" className={`${iconBtn} hidden sm:flex`}>
+                <MobileAccountBar wallet={wallet} unreadCount={unreadCount} onDeposit={() => setDepositOpen(true)} />
+                <div className="hidden lg:block"><WalletControl wallet={wallet} onDeposit={() => setDepositOpen(true)} /></div>
+                <Link href="/account/notifications" aria-label="Notifications" className={`${iconBtn} hidden lg:flex`}>
                   <FaBell size={15} />
                   {unreadCount > 0 && (
                     <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-live px-1 text-[10px] font-bold text-white">

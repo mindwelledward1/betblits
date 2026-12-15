@@ -18,6 +18,16 @@ class WhatsAppNumberTests(TestCase):
         self.assertEqual(self.api.patch('/api/branding/identity/', {'whatsapp_number': 'call me'}, format='json').status_code, 400)
         self.assertEqual(self.api.patch('/api/branding/identity/', {'whatsapp_number': ''}, format='json').status_code, 200)
 
+    def test_group_link_accepts_only_whatsapp_invites(self):
+        ok = 'https://chat.whatsapp.com/AbCdEf123456'
+        self.assertEqual(self.api.patch('/api/branding/identity/', {'whatsapp_group_url': ok}, format='json').status_code, 200)
+        self.assertEqual(APIClient().get('/api/branding/identity/').json()['whatsapp_group_url'], ok)
+        self.assertEqual(self.api.patch('/api/branding/identity/', {
+            'whatsapp_group_url': 'https://whatsapp.com/channel/0029VaAbC'}, format='json').status_code, 200)
+        for bad in ('https://evil.example/chat.whatsapp.com/x', 'http://chat.whatsapp.com/AbC', 'javascript:alert(1)'):
+            self.assertEqual(self.api.patch('/api/branding/identity/', {'whatsapp_group_url': bad}, format='json').status_code, 400, bad)
+        self.assertEqual(self.api.patch('/api/branding/identity/', {'whatsapp_group_url': ''}, format='json').status_code, 200)
+
 
 class NewLogoPaletteMigrationTests(TestCase):
     """0009 moves stored themes still on the old defaults; hand-edited sides stay."""

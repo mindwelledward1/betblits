@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { BsArrowDownUp, BsChevronDown, BsLightningChargeFill } from 'react-icons/bs';
+import { BsArrowDownUp, BsCalendar2Week, BsCalendar3, BsChevronDown, BsFire, BsGlobe2, BsLightningChargeFill, BsTrophy } from 'react-icons/bs';
+import type { IconType } from 'react-icons';
 import { GiTrophyCup } from 'react-icons/gi';
 import { SPORT_CATEGORIES } from '@/components/sports-sidebar';
 import { Carousel, CarouselItem } from '@/components/carousel';
@@ -13,6 +14,11 @@ import { LIST_MARKETS, groupByLeague, isLive, sortEvents, type EventItem, type L
 type Tab = 'live' | 'top' | 'leagues' | 'upcoming' | 'countries';
 type SortMode = 'league' | 'time';
 
+/** The chips' full names (the price columns keep the short ones). */
+const CHIP_NAMES: Partial<Record<ListMarket, string>> = {
+  ou: 'Over/Under 2.5', dc: 'Double chance', gg: 'Both teams to score',
+};
+
 const COLLAPSED_KEY = 'slyk:collapsed-leagues';
 /** Rows rendered at first, and added each time the player scrolls near the end. Rendering
  * all ~600 matches at once made a 2.5 MB page that phones took seconds to show. */
@@ -21,12 +27,12 @@ const ROW_BATCH = 40;
 const SOON_MS = 3 * 3600 * 1000;
 const NO_COUNTRY = 'International';
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: Tab; label: string; icon?: IconType }[] = [
   { id: 'live', label: 'Live' },
-  { id: 'top', label: 'Top Events' },
-  { id: 'leagues', label: 'Leagues' },
-  { id: 'upcoming', label: 'Upcoming' },
-  { id: 'countries', label: 'Countries' },
+  { id: 'top', label: 'Top Events', icon: BsFire },
+  { id: 'leagues', label: 'Leagues', icon: BsTrophy },
+  { id: 'upcoming', label: 'Upcoming', icon: BsCalendar2Week },
+  { id: 'countries', label: 'Countries', icon: BsGlobe2 },
 ];
 
 /** Local calendar day of a kick-off, e.g. "2026-10-03" (the viewer's timezone). */
@@ -52,16 +58,16 @@ function FilterSelect({ value, onChange, label, icon, children }: {
 }) {
   return (
     <div className="relative min-w-0 flex-1">
-      {icon && <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2">{icon}</span>}
+      {icon && <span className="pointer-events-none absolute left-2.5 max-sm:left-2 top-1/2 -translate-y-1/2">{icon}</span>}
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label}
-        className={`h-11 w-full appearance-none truncate rounded-xl border border-border bg-card pr-7 text-[13px] font-semibold text-foreground outline-none focus:ring-2 focus:ring-ring sm:text-sm ${icon ? 'pl-9' : 'pl-3'}`}
+        className={`h-12 w-full appearance-none truncate rounded-2xl border border-border bg-card pr-6 text-[14px] font-semibold shadow-sm text-foreground outline-none focus:ring-2 focus:ring-ring sm:text-sm ${icon ? 'pl-8 sm:pl-9' : 'pl-3'}`}
       >
         {children}
       </select>
-      <BsChevronDown size={11} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      <BsChevronDown size={11} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
     </div>
   );
 }
@@ -299,74 +305,81 @@ export function SportsbookBrowser({ events, topMatches = [], awaitingOdds = 0 }:
 
       {/* View tabs + filters, pinned under the header while scrolling. */}
       <div className="sticky top-[var(--header-h)] z-20 -mx-3 space-y-2.5 border-b border-border bg-background/95 px-3 pb-3 pt-2 backdrop-blur sm:mx-0 sm:px-0">
-        <div className="grid grid-cols-5 gap-1.5 sm:gap-2" role="tablist" aria-label="Sportsbook view">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => update({ tab: t.id, ...(t.id === 'live' ? { day: null, soon: false } : {}) })}
-              className={`relative flex h-11 min-w-0 items-center justify-center gap-1 rounded-xl px-0.5 text-[11px] font-bold transition-colors min-[380px]:text-[12px] min-[400px]:text-[13px] sm:gap-1.5 sm:text-sm ${
-                tab === t.id ? 'bg-secondary text-secondary-foreground shadow' : 'bg-muted/70 text-foreground hover:bg-muted'
-              }`}
-            >
-              {t.id === 'live' && liveCount > 0 && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-live" />}
-              {t.id === 'top' ? (
-                <span className="truncate"><span className="hidden sm:inline">Top Events</span><span className="sm:hidden">Top</span></span>
-              ) : (
-                <span className="truncate">{t.label}</span>
-              )}
-            </button>
-          ))}
+        {/* One bar of five tabs, icon over label; the open one is filled blue. */}
+        <div className="grid grid-cols-5 gap-1 rounded-2xl border border-border bg-card p-1 shadow-sm" role="tablist" aria-label="Sportsbook view">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const on = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={on}
+                onClick={() => update({ tab: t.id, ...(t.id === 'live' ? { day: null, soon: false } : {}) })}
+                className={`flex h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[11px] font-bold tracking-tight transition-colors min-[400px]:text-[12px] sm:text-sm sm:tracking-normal ${
+                  on ? 'bg-secondary text-secondary-foreground shadow-md' : 'text-foreground hover:bg-muted'
+                }`}
+              >
+                {Icon ? (
+                  <Icon size={19} className={on ? '' : 'text-secondary'} />
+                ) : (
+                  // Live: a red dot, pulsing while matches are in play.
+                  <span className={`flex h-[19px] items-center`}>
+                    <span className={`h-3 w-3 rounded-full bg-live ring-4 ring-live/15 ${liveCount > 0 ? 'animate-pulse' : ''}`} />
+                  </span>
+                )}
+                <span className="max-w-full truncate">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-1.5 sm:gap-2">
           <FilterSelect
             label="Sport"
             value={sport ?? ''}
             onChange={(v) => update({ sport: v || null })}
-            icon={<SportIcon size={17} className="text-secondary" />}
+            icon={sport ? <SportIcon size={17} className="text-secondary" /> : <GiTrophyCup size={18} className="text-[#E3A008]" />}
           >
-            <option value="">All</option>
+            <option value="">All sports</option>
             {SPORT_CATEGORIES.filter((c) => (sportCounts[c.id] ?? 0) > 0 || sport === c.id).map((c) => (
               <option key={c.id} value={c.id}>{c.label}</option>
             ))}
           </FilterSelect>
           {tab !== 'live' && (
-            <FilterSelect label="Day" value={day ?? ''} onChange={(v) => update({ day: v || null })}>
+            <FilterSelect label="Day" value={day ?? ''} onChange={(v) => update({ day: v || null })} icon={<BsCalendar3 size={16} className="text-secondary" />}>
               <option value="">All days</option>
               {days.map((d) => <option key={d.day} value={d.day}>{d.label}</option>)}
               {day && !days.some((d) => d.day === day) && <option value={day}>{day}</option>}
             </FilterSelect>
           )}
           {tab !== 'countries' && tab !== 'leagues' && (
-            // By time | By league: both options visible, the active one filled.
-            <div role="radiogroup" aria-label="Order matches" className="hidden h-11 shrink-0 rounded-xl border border-border bg-card p-1 min-[400px]:flex sm:min-w-[200px] sm:flex-1">
-              {(['time', 'league'] as SortMode[]).map((m) => (
-                <button
-                  key={m}
-                  role="radio"
-                  aria-checked={sort === m}
-                  onClick={() => update({ sort: m })}
-                  className={`flex-1 rounded-lg px-2.5 text-[12.5px] font-bold transition-colors sm:text-sm ${
-                    sort === m ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground hover:text-secondary'
-                  }`}
-                >
-                  <span className="hidden sm:inline">By </span>{m === 'time' ? 'Time' : 'League'}
-                </button>
-              ))}
-            </div>
-          )}
-          {tab !== 'countries' && tab !== 'leagues' && (
-            // The narrowest phones: one button showing the order, tap to switch.
-            <button
-              onClick={() => update({ sort: sort === 'league' ? 'time' : 'league' })}
-              aria-label={`Sorted ${sort === 'league' ? 'by league' : 'by time'} — tap to switch`}
-              className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-[12.5px] font-semibold min-[400px]:hidden"
-            >
-              {sort === 'league' ? 'League' : 'Time'}
-              <BsArrowDownUp size={12} className="text-secondary" />
-            </button>
+            <>
+              {/* Phones: a third pill, "Time" / "League". */}
+              <div className="min-w-0 flex-1 sm:hidden">
+                <FilterSelect label="Order matches" value={sort} onChange={(v) => update({ sort: v as SortMode })}
+                  icon={<BsArrowDownUp size={15} className="text-secondary" />}>
+                  <option value="time">Time</option>
+                  <option value="league">League</option>
+                </FilterSelect>
+              </div>
+              {/* Larger screens: By time | By league, the active one filled. */}
+              <div role="radiogroup" aria-label="Order matches" className="hidden h-12 shrink-0 rounded-2xl border border-border bg-card p-1 shadow-sm sm:flex sm:min-w-[200px] sm:flex-1">
+                {(['time', 'league'] as SortMode[]).map((m) => (
+                  <button
+                    key={m}
+                    role="radio"
+                    aria-checked={sort === m}
+                    onClick={() => update({ sort: m })}
+                    className={`flex-1 rounded-xl px-2.5 text-sm font-bold transition-colors ${
+                      sort === m ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground hover:text-secondary'
+                    }`}
+                  >
+                    By {m === 'time' ? 'time' : 'league'}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           {tab !== 'live' && (
             <button
@@ -374,7 +387,7 @@ export function SportsbookBrowser({ events, topMatches = [], awaitingOdds = 0 }:
               aria-pressed={soon}
               aria-label="Starting soon"
               title="Starting in the next 3 hours"
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+              className={`hidden h-12 w-11 shrink-0 items-center justify-center rounded-2xl border shadow-sm transition-colors sm:flex ${
                 soon ? 'border-gold bg-gold/15' : 'border-border bg-card'
               }`}
             >
@@ -392,13 +405,13 @@ export function SportsbookBrowser({ events, topMatches = [], awaitingOdds = 0 }:
                 role="radio"
                 aria-checked={market === m.id}
                 onClick={() => update({ market: m.id })}
-                className={`h-9 shrink-0 rounded-lg border px-3.5 text-[13px] font-bold transition-colors ${
+                className={`h-11 shrink-0 rounded-2xl border px-4 text-[15px] font-bold transition-colors ${
                   market === m.id
                     ? 'border-secondary bg-secondary text-secondary-foreground shadow-sm'
-                    : 'border-secondary/25 bg-secondary/5 text-secondary hover:bg-secondary/10'
+                    : 'border-border bg-card text-secondary shadow-sm hover:bg-secondary/5'
                 }`}
               >
-                {m.id === 'ou' ? 'Over/Under 2.5' : m.label}
+                {CHIP_NAMES[m.id] ?? m.label}
               </button>
             ))}
           </div>

@@ -70,7 +70,7 @@ function EventStatus({ ev, inline = false }: { ev: EventItem; inline?: boolean }
   );
 }
 
-const oddsCols = (n: number) => `grid ${n === 2 ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 w-[178px] sm:w-[222px]`;
+const oddsCols = (n: number) => `grid ${n === 2 ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 w-[186px] min-[400px]:w-[200px] sm:w-[240px]`;
 
 /** Section header for a block of events, with the column captions of the market shown (1 / X / 2, Over / Under…). */
 export function MarketHeader({ title, icon: Icon, count, market = '1x2' }: {
@@ -82,11 +82,8 @@ export function MarketHeader({ title, icon: Icon, count, market = '1x2' }: {
       {Icon && <Icon size={16} className="text-secondary" />}
       <span className="truncate text-sm font-extrabold">{title}</span>
       {count != null && <span className="text-xs font-semibold text-muted-foreground">{count}</span>}
-      <div className={`ml-auto shrink-0 ${oddsCols(cols.length)} sm:mr-[52px]`}>
-        {cols.map((l) => (
-          <span key={l} className="text-center text-[11px] font-extrabold text-muted-foreground">{l}</span>
-        ))}
-      </div>
+      {/* Each price carries its own caption (1 / X / 2…); the header just names the market. */}
+      <span className="ml-auto text-[11px] font-extrabold text-muted-foreground">{cols.join(' · ')}</span>
     </div>
   );
 }
@@ -105,13 +102,17 @@ function QuickOdds({ ev, market }: { ev: EventItem; market: Exclude<ListMarket, 
       {cols.map((caption, i) => {
         const o = q?.outcomes[i];
         if (!q || !o || !wording) {
-          return <span key={caption} className="flex h-11 items-center justify-center rounded-lg bg-odds/50 text-muted-foreground/60">—</span>;
+          return (
+            <span key={caption} className="flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-lg bg-odds/50 text-muted-foreground/60">
+              <span className="text-[12px] font-bold">{caption}</span>—
+            </span>
+          );
         }
         // The line is in the column caption when it's the usual 2.5; any other line is shown on the button.
-        const label = market === 'ou' && q.line && q.line !== '2.5' ? `${i === 0 ? 'O' : 'U'} ${q.line}` : undefined;
+        const label = market === 'ou' && q.line && q.line !== '2.5' ? `${i === 0 ? 'O' : 'U'} ${q.line}` : caption;
         return (
           <OddsButton
-            key={o.id} eventId={ev.id} eventName={ev.name} odds={o.odds} label={label} disabled={locked}
+            key={o.id} eventId={ev.id} eventName={ev.name} odds={o.odds} label={label} disabled={locked} stacked
             outcome={{ id: o.id, marketId: q.market_id, marketName: wording.market, label: withTeamNames(wording.labels[i], home, away) }}
           />
         );
@@ -139,66 +140,57 @@ export function EventRow({ ev: snapshot, showLeague = false, market = '1x2' }: {
   // A pick the match has as good as decided (near-win guard) is greyed out on its own.
   const blocked = (s: 'home' | 'draw' | 'away') => !!ev.main_blocked?.includes(s);
   const href = `/sportsbook/${ev.id}`;
+  const SportIcon = sportMeta(ev.sport).icon;
 
   return (
-    <div className="flex items-center gap-3 border-b border-border px-3 py-2.5 transition-colors last:border-b-0 hover:bg-muted/30 sm:px-4">
-      <div className="hidden w-16 shrink-0 md:block">
-        <EventStatus ev={ev} />
-        <span className="mt-0.5 block text-[10px] font-semibold tabular-nums text-muted-foreground">ID {ev.id}</span>
-      </div>
-      <Link href={href} className="min-w-0 flex-1">
-        <div className="mb-1 flex min-w-0 items-center gap-2 overflow-hidden md:hidden">
-          <EventStatus ev={ev} inline />
-          {/* Players quote the match ID at shops and on booking codes. */}
-          <span className="whitespace-nowrap text-[10.5px] font-semibold tabular-nums text-muted-foreground">ID {ev.id}</span>
-          {!!ev.markets_count && (
-            <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-extrabold text-muted-foreground sm:hidden"
-              aria-label={`${ev.markets_count} more markets`}>
-              +{ev.markets_count}<BsChevronRight size={8} />
-            </span>
-          )}
-        </div>
-        {showLeague && ev.league && (
-          <p className="mb-1 flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-            {(ev.league.flag_url || ev.league.logo_url) && (
+    <div className="border-b border-border px-3 py-3 transition-colors last:border-b-0 hover:bg-muted/30 sm:px-4">
+      {/* League (when the list isn't grouped by league) and kick-off / live clock. */}
+      <div className="mb-2 flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-muted-foreground">
+        {showLeague && ev.league ? (
+          <span className="flex min-w-0 items-center gap-1.5">
+            {(ev.league.flag_url || ev.league.logo_url) ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={ev.league.flag_url || ev.league.logo_url} alt="" className="h-3 w-4 shrink-0 rounded-[2px] object-cover" />
-            )}
+              <img src={ev.league.flag_url || ev.league.logo_url} alt="" className="h-3.5 w-[18px] shrink-0 rounded-[2px] object-cover" />
+            ) : SportIcon && <SportIcon size={14} className="shrink-0 text-foreground" />}
             <span className="truncate">{ev.league.country ? `${ev.league.country} · ` : ''}{ev.league.name}</span>
-          </p>
+          </span>
+        ) : (
+          // Players quote the match ID at shops and on booking codes.
+          <span className="whitespace-nowrap tabular-nums">ID {ev.id}</span>
         )}
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <TeamBadge team={ev.home_team} name={home} size={18} />
-            <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{home}</span>
-            {hasScore(ev) && <span className="pr-1 text-[13.5px] font-extrabold tabular-nums text-live">{ev.score_home}</span>}
-          </div>
-          {away && (
+        <span className="ml-auto shrink-0"><EventStatus ev={ev} inline /></span>
+      </div>
+      <div className="flex items-center gap-3">
+        <Link href={href} className="min-w-0 flex-1">
+          <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <TeamBadge team={ev.away_team} name={away} size={18} />
-              <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{away}</span>
-              {hasScore(ev) && <span className="pr-1 text-[13.5px] font-extrabold tabular-nums text-live">{ev.score_away}</span>}
+              <TeamBadge team={ev.home_team} name={home} size={18} />
+              <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{home}</span>
+              {hasScore(ev) && <span className="pr-1 text-[15px] font-extrabold tabular-nums text-live">{ev.score_home}</span>}
             </div>
-          )}
-        </div>
-      </Link>
-      {market === '1x2' ? (
-        <div className={oddsCols(3)}>
-          <OddsButton eventId={ev.id} eventName={ev.name} selection="home" odds={priced ? ev.odds : null} move={moves.home ?? homeMove(ev)} disabled={closed || blocked('home')} />
-          <OddsButton eventId={ev.id} eventName={ev.name} selection="draw" odds={priced && shape === '1x2' ? ev.odds_draw : null} move={moves.draw} disabled={closed || blocked('draw')} />
-          <OddsButton eventId={ev.id} eventName={ev.name} selection="away" odds={priced && shape !== 'single' ? ev.odds_away : null} move={moves.away} disabled={closed || blocked('away')} />
-        </div>
-      ) : (
-        <QuickOdds ev={ev} market={market} />
-      )}
-      <Link
-        href={href}
-        aria-label={`All markets for ${ev.name}`}
-        title="All markets"
-        className="hidden h-11 w-10 shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex"
-      >
-        {ev.markets_count ? `+${ev.markets_count}` : <BsChevronRight size={13} />}
-      </Link>
+            {away && (
+              <div className="flex items-center gap-2">
+                <TeamBadge team={ev.away_team} name={away} size={18} />
+                <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{away}</span>
+                {hasScore(ev) && <span className="pr-1 text-[15px] font-extrabold tabular-nums text-live">{ev.score_away}</span>}
+              </div>
+            )}
+          </div>
+          <span className="mt-1.5 block text-[13px] font-bold text-secondary">
+            {ev.markets_count ? `+${ev.markets_count} markets` : 'All markets'}
+            {showLeague && <span className="ml-2 text-[11px] font-semibold text-muted-foreground">ID {ev.id}</span>}
+          </span>
+        </Link>
+        {market === '1x2' ? (
+          <div className={oddsCols(3)}>
+            <OddsButton stacked label="1" eventId={ev.id} eventName={ev.name} selection="home" odds={priced ? ev.odds : null} move={moves.home ?? homeMove(ev)} disabled={closed || blocked('home')} />
+            <OddsButton stacked label="X" eventId={ev.id} eventName={ev.name} selection="draw" odds={priced && shape === '1x2' ? ev.odds_draw : null} move={moves.draw} disabled={closed || blocked('draw')} />
+            <OddsButton stacked label="2" eventId={ev.id} eventName={ev.name} selection="away" odds={priced && shape !== 'single' ? ev.odds_away : null} move={moves.away} disabled={closed || blocked('away')} />
+          </div>
+        ) : (
+          <QuickOdds ev={ev} market={market} />
+        )}
+      </div>
     </div>
   );
 }
@@ -214,44 +206,44 @@ export function FeaturedMatchCard({ ev: snapshot }: { ev: EventItem }) {
   const SportIcon = sport.icon;
 
   return (
-    <div className="flex h-full w-[280px] flex-col rounded-2xl border border-border bg-card p-3.5 transition-colors hover:border-secondary/50 sm:w-[300px]">
-      <div className="mb-3 flex items-center gap-2 text-[11px] font-bold text-muted-foreground">
-        {SportIcon && <SportIcon size={13} />}
-        <span>{sport.label}</span>
-        <span suppressHydrationWarning className="ml-auto">
+    <div className="flex h-full w-[300px] flex-col rounded-2xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:border-secondary/50 sm:w-[320px]">
+      <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-muted-foreground">
+        {SportIcon && <SportIcon size={15} className="shrink-0 text-foreground" />}
+        <span className="min-w-0 truncate">{ev.league?.name || sport.label}</span>
+        <span suppressHydrationWarning className="ml-auto shrink-0">
           {isLive(ev) ? <LiveClock ev={ev} /> : ev.starts_at ? `${dayLabel(ev.starts_at)} · ${kickoffTime(ev.starts_at)}` : 'TBC'}
         </span>
       </div>
-      <Link href={`/sportsbook/${ev.id}`} className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center">
-          <TeamBadge team={ev.home_team} name={home} size={36} />
-          <span className="w-full truncate text-[13px] font-bold">{home}</span>
-        </div>
-        <span className="text-xs font-extrabold text-muted-foreground">VS</span>
-        <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center">
+      <Link href={`/sportsbook/${ev.id}`} className="mb-3 flex items-center gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <TeamBadge team={ev.home_team} name={home} size={28} />
+          <span className="truncate text-[15px] font-extrabold">{home}</span>
+          {hasScore(ev) && <span className="font-extrabold tabular-nums text-live">{ev.score_home}</span>}
+        </span>
+        <span className="shrink-0 text-[13px] font-semibold text-muted-foreground">vs</span>
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
           {away ? (
             <>
-              <TeamBadge team={ev.away_team} name={away} size={36} />
-              <span className="w-full truncate text-[13px] font-bold">{away}</span>
+              {hasScore(ev) && <span className="font-extrabold tabular-nums text-live">{ev.score_away}</span>}
+              <span className="truncate text-[15px] font-extrabold">{away}</span>
+              <TeamBadge team={ev.away_team} name={away} size={28} />
             </>
           ) : (
             <span className="text-xs text-muted-foreground">—</span>
           )}
-        </div>
+        </span>
       </Link>
       <div className="mt-auto grid grid-cols-3 gap-1.5">
         <OddsButton eventId={ev.id} eventName={ev.name} selection="home" odds={priced ? ev.odds : null} label="1" move={moves.home ?? homeMove(ev)} disabled={closed} />
         <OddsButton eventId={ev.id} eventName={ev.name} selection="draw" odds={priced && shape === '1x2' ? ev.odds_draw : null} label="X" move={moves.draw} disabled={closed} />
         <OddsButton eventId={ev.id} eventName={ev.name} selection="away" odds={priced && shape !== 'single' ? ev.odds_away : null} label="2" move={moves.away} disabled={closed} />
       </div>
-      {!!ev.markets_count && (
-        <Link
-          href={`/sportsbook/${ev.id}`}
-          className="mt-2 flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11.5px] font-bold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          +{ev.markets_count} more markets <BsChevronRight size={10} />
-        </Link>
-      )}
+      <Link
+        href={`/sportsbook/${ev.id}`}
+        className="mt-2.5 flex items-center gap-1 text-[14px] font-extrabold text-foreground transition-colors hover:text-secondary"
+      >
+        {ev.markets_count ? `+${ev.markets_count} more markets` : 'All markets'} <BsChevronRight size={12} />
+      </Link>
     </div>
   );
 }

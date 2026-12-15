@@ -12,6 +12,7 @@ import { SettingsMenu } from '@/components/settings-menu';
 import { useShell } from '@/lib/shell-context';
 import { Logo, LogoMark } from '@/components/logo';
 import { isAuthRoute } from '@/lib/auth-routes';
+import { DrawerMenu } from '@/components/drawer-menu';
 
 interface NavItem {
   href: string;
@@ -203,10 +204,13 @@ export function MobileMenu() {
   return (
     <div className="fixed inset-0 z-[60] bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)}>
       <aside
-        className="animate-slyk-drawer h-full w-[82%] max-w-[300px] bg-sidebar pt-[var(--safe-top)] text-sidebar-foreground shadow-2xl"
+        className="animate-slyk-drawer h-full w-[82%] max-w-[340px] bg-sidebar pt-[var(--safe-top)] text-sidebar-foreground shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <SidebarContent variant="drawer" />
+        {/* useSearchParams needs a Suspense boundary. */}
+        <Suspense fallback={<SidebarContent variant="drawer" />}>
+          <DrawerMenu />
+        </Suspense>
       </aside>
     </div>
   );
