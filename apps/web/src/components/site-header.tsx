@@ -7,7 +7,7 @@ import {
   FaUser, FaSignOutAlt, FaWallet, FaBell, FaShieldAlt, FaChevronDown, FaGift, FaHandshake,
 } from 'react-icons/fa';
 import {
-  BsArrowLeftRight, BsCashStack, BsClockHistory, BsEnvelope, BsHeadset, BsList, BsPerson, BsPlusCircle, BsReceipt, BsSearch,
+  BsCashStack, BsClockHistory, BsEnvelope, BsHeadset, BsList, BsPerson, BsPlusCircle, BsReceipt, BsSearch,
   BsTicketPerforated,
 } from 'react-icons/bs';
 import type { IconType } from 'react-icons';
@@ -40,7 +40,6 @@ const MONEY_LINKS: { href: string; label: string; icon: IconType }[] = [
   { href: '/account/wallet#withdraw', label: 'Withdraw', icon: BsCashStack },
   { href: '/account/bets?tab=open', label: 'Open bets', icon: BsTicketPerforated },
   { href: '/account/bets?tab=settled', label: 'Bet history', icon: BsClockHistory },
-  { href: '/account/wallet#transactions', label: 'Transactions', icon: BsArrowLeftRight },
   { href: '/promotions', label: 'Bonus & promotions', icon: FaGift },
 ];
 const ACCOUNT_LINKS: { href: string; label: string; icon: IconType }[] = [

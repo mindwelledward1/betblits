@@ -93,14 +93,14 @@ class WalletView(APIView):
 
 
 class LedgerView(APIView):
-    """GET /api/wallet/ledger/ -> last 50 ledger entries."""
+    """GET /api/wallet/ledger/ -> always empty. Players don't see their
+    transaction history; every entry is kept and staff see it in the admin portal."""
 
     def get(self, request):
         player, err = _get_player_or_404(request)
         if err:
             return err
-        entries = LedgerEntry.objects.filter(wallet__player_id=player.id).order_by('-created_at')[:50]
-        return Response(LedgerEntrySerializer(entries, many=True).data)
+        return Response([])
 
 
 class DepositView(APIView):
