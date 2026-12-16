@@ -61,7 +61,7 @@ export default async function EventPage({ params }: PageProps) {
     <div className="mx-auto max-w-5xl">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(eventJsonLd(ev)) }} />
       <h1 className="sr-only">{ev.name} betting odds{ev.league?.name ? ` — ${ev.league.name}` : ''}</h1>
-      {isLive(ev) && <AutoRefresh seconds={30} />}
+      {isLive(ev) && <AutoRefresh seconds={15} connectedSeconds={15} />}
       <section className="min-w-0 space-y-4">
         <EventMarkets ev={ev} />
         <LiveFeed channel={`odds:${event}`} title="Price history" height={200} />

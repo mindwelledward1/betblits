@@ -101,6 +101,8 @@ class FixtureUpdate:
     # payload carried them — see normalize_facts. Same shape as Event.match_facts.
     facts: Optional[dict] = None
     league: Optional[FixtureLeague] = None
+    # Live match tracker (events and statistics) when the payload carried them.
+    tracker: Optional[dict] = None
 
     @property
     def is_finished(self) -> bool:
@@ -144,6 +146,85 @@ def _side_resolver(raw: dict[str, Any]):
             return 'away'
         return None
     return side
+
+
+# Statistics shown on the match tracker: feed name -> our key.
+TRACKER_STATS = {
+    'Ball Possession': 'possession', 'Total Shots': 'shots', 'Shots on Goal': 'shots_on',
+    'Corner Kicks': 'corners', 'Fouls': 'fouls', 'Offsides': 'offsides',
+    'Yellow Cards': 'yellow', 'Red Cards': 'red', 'Goalkeeper Saves': 'saves',
+    'expected_goals': 'xg',
+}
+
+
+def _stat_number(value) -> float:
+    if value is None:
+        return 0
+    text = str(value).strip().rstrip('%')
+    try:
+        return float(text)
+    except ValueError:
+        return 0
+
+
+def normalize_tracker(raw: dict[str, Any]) -> Optional[dict]:
+    """Live events (goals, cards, substitutions, VAR, penalties) and statistics
+    for the match tracker, from an api-football fixture record. None if the
+    record carries neither."""
+    events = raw.get('events')
+    statistics = raw.get('statistics')
+    if not events and not statistics:
+        return None
+    side = _side_resolver(raw)
+    out: dict[str, Any] = {'events': [], 'stats': {}}
+    for ev in events or []:
+        team_side = side(ev.get('team'))
+        time = ev.get('time') or {}
+        kind = str(ev.get('type') or '')
+        detail = str(ev.get('detail') or '')
+        if kind == 'Goal':
+            label = 'Missed penalty' if detail == 'Missed Penalty' else (
+                'Own goal' if detail == 'Own Goal' else ('Penalty goal' if detail == 'Penalty' else 'Goal'))
+            key = 'missed_penalty' if detail == 'Missed Penalty' else 'goal'
+        elif kind == 'Card':
+            red = 'Red' in detail or 'Second Yellow' in detail
+            key, label = ('red_card', 'Red card') if red else ('yellow_card', 'Yellow card')
+        elif kind == 'subst':
+            key, label = 'substitution', 'Substitution'
+        elif kind == 'Var':
+            key, label = 'var', f'VAR: {detail}' if detail else 'VAR'
+        else:
+            key, label = 'other', detail or kind
+        out['events'].append({
+            'minute': int(time.get('elapsed') or 0), 'extra': int(time.get('extra') or 0),
+            'type': key, 'label': label, 'side': team_side,
+            'player': str((ev.get('player') or {}).get('name') or ''),
+            'assist': str((ev.get('assist') or {}).get('name') or ''),
+        })
+    out['events'].sort(key=lambda e: (e['minute'], e['extra']))
+    per_side: dict[str, dict[str, float]] = {}
+    for block in statistics or []:
+        s = side(block.get('team'))
+        if s is None:
+            continue
+        per_side[s] = {
+            TRACKER_STATS[str(st.get('type'))]: _stat_number(st.get('value'))
+            for st in block.get('statistics') or [] if str(st.get('type')) in TRACKER_STATS
+        }
+    if 'home' in per_side and 'away' in per_side:
+        for key in TRACKER_STATS.values():
+            if key in per_side['home'] or key in per_side['away']:
+                out['stats'][key] = [per_side['home'].get(key, 0), per_side['away'].get(key, 0)]
+    return out
+
+
+def red_cards(tracker: Optional[dict]) -> int:
+    """Red cards so far in a match (from its tracker events or statistics)."""
+    if not tracker:
+        return 0
+    from_events = sum(1 for e in tracker.get('events') or [] if e.get('type') == 'red_card')
+    from_stats = int(sum((tracker.get('stats') or {}).get('red') or [0, 0]))
+    return max(from_events, from_stats)
 
 
 def normalize_facts(raw: dict[str, Any]) -> Optional[dict]:
@@ -492,6 +573,7 @@ class ApiFootballClient:
             elapsed=status.get('elapsed'),
             facts=normalize_facts(raw),
             league=self._normalize_fixture_league(raw.get('league')),
+            tracker=normalize_tracker(raw),
         )
 
     def _normalize_fixture_league(self, raw: Optional[dict[str, Any]]) -> Optional[FixtureLeague]:

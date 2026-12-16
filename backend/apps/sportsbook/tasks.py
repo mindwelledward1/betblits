@@ -22,6 +22,14 @@ def sync_live_fixtures(force: bool = False) -> int:
         return services.sync_live_fixtures() if go else 0
 
 
+@shared_task(name='apps.sportsbook.tasks.sync_live_events')
+def sync_live_events(force: bool = False) -> int:
+    """Match tracker: events and statistics for matches in play, about once a
+    minute (as the feed manager allows), skipped while nothing is live."""
+    with feed_manager.job('live_events', force=force) as go:
+        return services.sync_live_events() if go else 0
+
+
 @shared_task(name='apps.sportsbook.tasks.sync_fixture_odds')
 def sync_fixture_odds(force: bool = False) -> int:
     """Refresh odds + markets for upcoming fixtures (per configured league, or
@@ -97,8 +105,7 @@ def sync_live_odds(force: bool = False) -> int:
 @shared_task(name='apps.sportsbook.tasks.confirm_live_bet')
 def confirm_live_bet(kind: str, obj_id: int) -> str:
     """Accept or reject one in-play bet ('bet') or multiple ('slip') after the
-    acceptance delay. Still ACCEPTING (feed not refreshed yet) is left for the
-    sync_live_odds sweep."""
+    safety delay (the sync_live_odds sweep catches any this misses)."""
     return services.confirm_live_bet(kind, obj_id)
 
 

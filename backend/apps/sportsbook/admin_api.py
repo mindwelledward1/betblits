@@ -19,7 +19,8 @@ from rest_framework.views import APIView
 
 from .clients import ApiFootballClient
 from .models import Bet, BetLeg, Event, LeagueSetting, Market, ProviderCredential, Team
-from .services import FINISHED_STATUSES, LIVE_STATUSES, VOID_STATUSES, live_now, stuck_without_result, trading_state
+from .services import (FINISHED_STATUSES, LIVE_STATUSES, VOID_STATUSES, accept_delay_seconds, live_betting_enabled,
+                       live_now, stuck_without_result, trading_state)
 
 PROVIDER = ApiFootballClient.provider_name
 
@@ -42,6 +43,7 @@ SYNC_JOBS = {
     'sync_odds': ('apps.sportsbook.tasks.sync_fixture_odds', 'Refresh pre-match odds'),
     'sync_live': ('apps.sportsbook.tasks.sync_live_fixtures', 'Refresh live scores'),
     'sync_live_odds': ('apps.sportsbook.tasks.sync_live_odds', 'Refresh in-play odds'),
+    'sync_live_events': ('apps.sportsbook.tasks.sync_live_events', 'Refresh live events and statistics'),
     'settle_finished': ('apps.sportsbook.tasks.settle_finished_fixtures', 'Settle finished matches'),
 }
 
@@ -55,8 +57,8 @@ def _budget():
 
 
 def _stale():
-    from . import feed_manager
-    return feed_manager.live_odds_stale_seconds()
+    from . import live_guard
+    return live_guard.stale_seconds()
 
 
 def _feed_summary() -> dict:
@@ -88,10 +90,10 @@ def _feed_summary() -> dict:
         'key_source': 'console' if db_key else ('environment' if env_key else 'none'),
         'base_url': db_url or getattr(settings, 'API_FOOTBALL_BASE_URL', ''),
         'base_url_source': 'console' if db_url else 'environment',
-        'live_betting': bool(getattr(settings, 'SPORTSBOOK_LIVE_BETTING', False)),
+        'live_betting': live_betting_enabled(),
         'live_odds_interval': getattr(settings, 'SPORTSBOOK_LIVE_ODDS_INTERVAL', None),
         'live_odds_stale': _stale(),
-        'live_bet_delay': getattr(settings, 'SPORTSBOOK_LIVE_BET_DELAY', None),
+        'live_bet_delay': accept_delay_seconds(),
         'budget': _budget(),
         'counts': {
             'feed_events': events.filter(provider=PROVIDER).count(),

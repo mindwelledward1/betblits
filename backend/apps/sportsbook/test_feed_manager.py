@@ -53,11 +53,11 @@ class FeedManagerTests(TestCase):
 
     def test_quiet_day_uses_the_base_interval_and_a_busy_day_stretches_it(self):
         self.set_left(200000, limit=200000)                           # plenty: every base interval
-        self.assertEqual(fm.interval('live_odds'), 10)
+        self.assertEqual(fm.interval('live_odds'), 30)
         self.assertEqual(fm.interval('odds'), 3600)
         self.set_left(1000)                                           # 950 spendable over the rest of the day
         stretched = fm.interval('live_odds')
-        self.assertGreater(stretched, 10)
+        self.assertGreater(stretched, 30)
         self.assertEqual(fm.interval('odds'), 3600)                   # a cheap hourly job still gets all it needs
         alloc = fm.allocation()
         self.assertAlmostEqual(sum(alloc.values()), 950, delta=1)     # never plans past what's left
@@ -66,12 +66,13 @@ class FeedManagerTests(TestCase):
         self.assertIsNone(fm.interval('live_odds'))
         self.assertEqual(fm.interval('settle'), 180)                  # critical: never paced
 
-    def test_live_scores_relax_while_live_odds_are_flowing(self):
+    def test_live_polls_run_every_30_seconds_and_events_every_minute(self):
         self.set_left(200000, limit=200000)
-        self.assertEqual(fm.interval('live_scores'), 20)
+        self.assertEqual(fm.interval('live_scores'), 30)
         from decimal import Decimal
         Event.objects.create(name='A v B', odds=Decimal('2'), starts_at=timezone.now(), live_odds_at=timezone.now())
-        self.assertEqual(fm.interval('live_scores'), 60)
+        self.assertEqual(fm.interval('live_scores'), 30)
+        self.assertEqual(fm.interval('live_events'), 60)
 
     def test_a_job_runs_when_due_counts_its_cost_and_skips_otherwise(self):
         self.set_left(1000)
@@ -128,14 +129,16 @@ class DateImportTests(TestCase):
         self.assertTrue(LeagueSetting.objects.filter(league_id=1, enabled=True).exists())
 
 
-@override_settings(SPORTSBOOK_LIVE_ODDS_STALE=60)
 class LiveStaleWindowTests(TestCase):
-    def test_follows_the_live_odds_interval_but_never_below_the_setting(self):
-        fm._planned_memo.update(at=0.0)
-        self.assertEqual(fm.live_odds_stale_seconds(), 60)
+    def test_price_age_limit_is_the_setting_but_never_under_one_and_a_half_polls(self):
+        from apps.sportsbook import live_guard
+        from apps.sportsbook.models import LiveTradingSettings
+        LiveTradingSettings.objects.update_or_create(pk=1, defaults={'live_price_grace_seconds': 45})
+        fm._planned_memo.clear()
+        self.assertEqual(live_guard.stale_seconds(), 45)
         FeedJob.objects.update_or_create(kind='live_odds', defaults={'planned_interval': 40.0})
-        fm._planned_memo.update(at=0.0)
-        self.assertEqual(fm.live_odds_stale_seconds(), 100)          # 2.5 polls at 40s
-        FeedJob.objects.filter(kind='live_odds').update(planned_interval=10.0)
-        fm._planned_memo.update(at=0.0)
-        self.assertEqual(fm.live_odds_stale_seconds(), 60)
+        fm._planned_memo.clear()
+        self.assertEqual(live_guard.stale_seconds(), 60)             # 1.5 polls at 40s
+        FeedJob.objects.filter(kind='live_odds').update(planned_interval=30.0)
+        fm._planned_memo.clear()
+        self.assertEqual(live_guard.stale_seconds(), 45)

@@ -74,7 +74,7 @@ function MenuLinks() {
     { href: '/check-ticket', label: 'Check a ticket', active: pathname.startsWith('/check-ticket') },
     { href: '/chat', label: 'Group chat', active: pathname === '/chat' },
     { href: '/livechat', label: 'Support', active: pathname.startsWith('/livechat') },
-    { href: '/legal/terms', label: 'Betting rules', active: pathname === '/legal/terms' },
+    { href: '/betting-rules', label: 'Betting rules', active: pathname === '/betting-rules' },
     { href: '/legal/responsible-gambling', label: 'Responsible gambling', active: pathname === '/legal/responsible-gambling' },
     { href: '/account/affiliate', label: 'Agent dashboard', active: pathname.startsWith('/account/affiliate') },
     { href: user ? '/account/profile' : '/login', label: 'My account', active: pathname.startsWith('/account/profile') },

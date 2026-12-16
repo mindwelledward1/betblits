@@ -17,7 +17,7 @@ from apps.sportsbook.models import Bet, BetSlip, Event, Market, MarketOutcome
 from apps.wallet import services as wallet_services
 
 D = Decimal
-LIVE = override_settings(SPORTSBOOK_LIVE_BETTING=True, SPORTSBOOK_LIVE_BET_DELAY=6, SPORTSBOOK_LIVE_ODDS_STALE=30)
+LIVE = override_settings(SPORTSBOOK_LIVE_BETTING=True)
 
 
 def _v(value, odd, handicap=None, suspended=False):
@@ -97,13 +97,12 @@ def _snapshot(fixture='555', *, home='1.50', goals=(0, 0), blocked=False, status
 
 class InPlayBase(TestCase):
     def setUp(self):
-        # These cover acceptance, pricing and feed handling; the guard (lock
-        # minute, price-jump and stake-burst holds) has its own tests.
+        # These cover acceptance, pricing and feed handling; the live locks have
+        # their own tests (test_live_rules). The price age limit here is 30s.
         from apps.sportsbook.models import LiveTradingSettings
-        # keep_markets_open is off here: these cover the suspending behaviour an
-        # operator can still choose; keep-open has its own tests (test_keep_open).
-        LiveTradingSettings.objects.update_or_create(
-            pk=1, defaults={'price_jump_percent': 0, 'burst_amount': 0, 'keep_markets_open': False})
+        LiveTradingSettings.objects.update_or_create(pk=1, defaults={'live_price_grace_seconds': 30})
+        from apps.sportsbook import feed_manager
+        feed_manager._planned_memo.clear()            # no poll interval carried over from another test
         self.t0 = timezone.now()
         self.event = Event.objects.create(
             name='Arsenal vs Chelsea', provider=ApiFootballClient.provider_name, external_id='555',
@@ -136,9 +135,7 @@ class LiveFeedTests(InPlayBase):
         self.assertFalse(Market.objects.get(event=self.event, key='correct_score:1h').is_open)
         self.assertEqual(sb.trading_state(self.event), {'in_play': True, 'bettable': True, 'main_open': True, 'live_closed': None, 'main_blocked': []})
 
-    def test_blocked_feed_suspends_when_the_operator_asks_and_goals_are_stamped(self):
-        from apps.sportsbook.models import LiveTradingSettings
-        LiveTradingSettings.objects.filter(pk=1).update(suspend_on_feed_pause=True)
+    def test_blocked_feed_suspends_every_market_and_goals_are_stamped(self):
         self.feed()
         self.feed(blocked=True, goals=(1, 0))
         self.event.refresh_from_db()
@@ -147,17 +144,15 @@ class LiveFeedTests(InPlayBase):
         self.assertEqual((self.event.score_home, self.event.score_away), (1, 0))
         self.assertIsNotNone(self.event.last_goal_at)
 
-    def test_a_feed_pause_keeps_the_match_open_at_its_last_prices(self):
+    def test_a_blocked_match_reopens_when_the_feed_prices_it_again(self):
         self.feed()
         self.feed(blocked=True, home='1.20')
         self.event.refresh_from_db()
-        self.assertTrue(sb.in_play_bettable(self.event))
-        self.assertTrue(self.event.live_feed_paused)
-        self.assertEqual(self.event.odds, D('1.50'))  # paused prices aren't taken
-        self.assertTrue(self.over_2_5().is_open)
+        self.assertFalse(sb.in_play_bettable(self.event))
+        self.assertEqual(self.event.odds, D('1.50'))  # blocked prices aren't taken
         self.feed(home='1.40')
         self.event.refresh_from_db()
-        self.assertFalse(self.event.live_feed_paused)
+        self.assertTrue(sb.in_play_bettable(self.event))
         self.assertEqual(self.event.odds, D('1.40'))
 
     def test_a_pause_on_a_match_never_priced_live_does_not_open_it(self):
@@ -199,17 +194,19 @@ class LiveFeedTests(InPlayBase):
             self.assertEqual(sb.sync_live_odds(), 1)
         fetch.assert_called_once()
 
-    def test_matches_dropped_from_the_feed_are_suspended_after_the_stale_window(self):
+    def test_matches_dropped_from_the_feed_lock_once_prices_are_out_of_date(self):
         self.feed(at=self.t0)
         with patch.object(ApiFootballClient, 'fetch_live_odds', return_value=[]):
             sb.sync_live_odds(now=self.t0 + timedelta(seconds=10))  # one missed poll
         self.event.refresh_from_db()
-        self.assertIsNotNone(self.event.live_odds_at)
-        with patch.object(ApiFootballClient, 'fetch_live_odds', return_value=[]):
-            sb.sync_live_odds(now=self.t0 + timedelta(seconds=31))
+        self.assertTrue(sb.trading_state(self.event, now=self.t0 + timedelta(seconds=10))['bettable'])
+        later = self.t0 + timedelta(seconds=31)
+        state = sb.trading_state(self.event, now=later)
+        self.assertFalse(state['bettable'])
+        self.assertEqual(state['live_closed'], 'Prices are being updated')
+        self.feed(at=later)                                           # fresh odds: open again by itself
         self.event.refresh_from_db()
-        self.assertIsNone(self.event.live_odds_at)
-        self.assertFalse(sb.trading_state(self.event)['bettable'])
+        self.assertTrue(sb.trading_state(self.event, now=later)['bettable'])
 
     def test_a_failed_poll_locks_nothing(self):
         self.feed()
@@ -283,13 +280,10 @@ class InPlayPlacementTests(InPlayBase):
         bet = self.place_over()
         self.assertEqual(bet.status, Bet.Status.ACCEPTING)
         self.assertEqual(wallet_services.get_balance(self.player.id), D('90'))
-        # Too early: still inside the delay.
+        # Too early: still inside the safety delay.
         self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=bet.placed_at + timedelta(seconds=2)), 'accepting')
-        # Feed hasn't refreshed since placement: wait rather than accept.
-        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=bet.placed_at + timedelta(seconds=7)), 'accepting')
-        later = bet.placed_at + timedelta(seconds=8)
-        self.feed(at=later)
-        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=later + timedelta(seconds=1)), 'open')
+        # Nothing changed during the delay: accepted at the price shown.
+        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=bet.placed_at + timedelta(seconds=7)), 'open')
         self.assertEqual(wallet_services.get_balance(self.player.id), D('90'))
 
     def test_a_ticket_placed_in_play_says_so(self):
@@ -345,28 +339,14 @@ class InPlayPlacementTests(InPlayBase):
         with self.assertRaises(sb.SelectionUnavailable):
             sb.place_bet(wallet='deposit', event='0-0', stake=D('5'), odds=D('3.00'), player_id=self.player.id,
                          outcome_id=self.pre_match_only.id)
-        from apps.sportsbook.models import LiveTradingSettings
-        LiveTradingSettings.objects.filter(pk=1).update(suspend_on_feed_pause=True)
         self.feed(blocked=True)
         with self.assertRaises(sb.SelectionUnavailable):
             self.place_over()
 
-    def test_bet_struck_during_a_pause_waits_for_the_feed(self):
+    def test_a_block_during_the_delay_refuses_the_bet(self):
         self.feed(at=self.t0)
-        self.feed(at=self.t0 + timedelta(seconds=2), blocked=True)
         bet = self.place_over()
-        # Still paused after the delay: the bet waits.
-        self.feed(at=bet.placed_at + timedelta(seconds=7), blocked=True)
-        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=bet.placed_at + timedelta(seconds=7)), 'accepting')
-        # Feed resumes at the same price: accepted.
-        self.feed(at=bet.placed_at + timedelta(seconds=9))
-        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=bet.placed_at + timedelta(seconds=9)), 'open')
-
-    def test_bet_struck_during_a_pause_is_refused_if_a_goal_follows(self):
-        self.feed(at=self.t0)
-        self.feed(at=self.t0 + timedelta(seconds=2), blocked=True)
-        bet = self.place_over()
-        self.feed(at=bet.placed_at + timedelta(seconds=7), goals=(1, 0))
+        self.feed(at=bet.placed_at + timedelta(seconds=3), blocked=True)
         self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=bet.placed_at + timedelta(seconds=7)), 'rejected')
 
     def test_sweep_confirms_accepting_bets(self):

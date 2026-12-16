@@ -108,7 +108,7 @@ class EventSerializer(serializers.ModelSerializer):
     bettable = serializers.SerializerMethodField()
     main_open = serializers.SerializerMethodField()
     live_closed = serializers.SerializerMethodField()
-    # 1X2 picks the near-win guard refuses right now (greyed out).
+    # 1X2 picks locked right now (big lead, low odds, closed): greyed out.
     main_blocked = serializers.SerializerMethodField()
     # O/U, double chance and GG/NG prices for the list's market chips (list view only).
     quick_markets = serializers.SerializerMethodField()
@@ -155,8 +155,8 @@ class EventDetailSerializer(EventSerializer):
     markets = MarketSerializer(many=True, read_only=True)
 
     class Meta(EventSerializer.Meta):
-        fields = EventSerializer.Meta.fields + ['markets', 'match_facts']
-        read_only_fields = EventSerializer.Meta.read_only_fields + ['match_facts']
+        fields = EventSerializer.Meta.fields + ['markets', 'match_facts', 'live_tracker']
+        read_only_fields = EventSerializer.Meta.read_only_fields + ['match_facts', 'live_tracker']
 
 
 class BetMatchSerializer(serializers.ModelSerializer):

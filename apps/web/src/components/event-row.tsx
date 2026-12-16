@@ -51,6 +51,21 @@ export function LiveClock({ ev, className = '' }: { ev: EventItem; className?: s
   );
 }
 
+/** Opens the live match tracker on the match page. */
+export function TrackerButton({ href }: { href: string }) {
+  return (
+    <Link href={href} aria-label="Match tracker" title="Match tracker"
+      className="inline-flex h-6 items-center gap-1 rounded-md border border-secondary/40 px-1.5 text-[10.5px] font-extrabold text-secondary">
+      <svg viewBox="0 0 20 12" className="h-2.5 w-4" aria-hidden>
+        <rect x="0.5" y="0.5" width="19" height="11" rx="1" fill="none" stroke="currentColor" />
+        <line x1="10" y1="0.5" x2="10" y2="11.5" stroke="currentColor" />
+        <circle cx="10" cy="6" r="2" fill="none" stroke="currentColor" />
+      </svg>
+      Tracker
+    </Link>
+  );
+}
+
 /** Kickoff/live status, stacked for the time column. */
 function EventStatus({ ev, inline = false }: { ev: EventItem; inline?: boolean }) {
   const clock = matchClock(ev);
@@ -137,7 +152,7 @@ export function EventRow({ ev: snapshot, showLeague = false, market = '1x2' }: {
   // Pre-match betting closes at kick-off; in play the prices stay locked unless
   // the match is trading live.
   const closed = !isMainOpen(ev);
-  // A pick the match has as good as decided (near-win guard) is greyed out on its own.
+  // A pick locked right now (big lead, odds too low, closed) is greyed out on its own.
   const blocked = (s: 'home' | 'draw' | 'away') => !!ev.main_blocked?.includes(s);
   const href = `/sportsbook/${ev.id}`;
   const SportIcon = sportMeta(ev.sport).icon;
@@ -158,7 +173,10 @@ export function EventRow({ ev: snapshot, showLeague = false, market = '1x2' }: {
           // Players quote the match ID at shops and on booking codes.
           <span className="whitespace-nowrap tabular-nums">ID {ev.id}</span>
         )}
-        <span className="ml-auto shrink-0"><EventStatus ev={ev} inline /></span>
+        <span className="ml-auto flex shrink-0 items-center gap-2">
+          {isLive(ev) && ev.sport === 'football' && <TrackerButton href={`${href}#tracker`} />}
+          <EventStatus ev={ev} inline />
+        </span>
       </div>
       <div className="flex items-center gap-3">
         <Link href={href} className="min-w-0 flex-1">
@@ -213,6 +231,7 @@ export function FeaturedMatchCard({ ev: snapshot }: { ev: EventItem }) {
         <span suppressHydrationWarning className="ml-auto shrink-0">
           {isLive(ev) ? <LiveClock ev={ev} /> : ev.starts_at ? `${dayLabel(ev.starts_at)} · ${kickoffTime(ev.starts_at)}` : 'TBC'}
         </span>
+        {isLive(ev) && ev.sport === 'football' && <TrackerButton href={`/sportsbook/${ev.id}#tracker`} />}
       </div>
       <Link href={`/sportsbook/${ev.id}`} className="mb-2 flex items-center gap-1.5">
         <span className="flex min-w-0 flex-1 items-center gap-1.5">

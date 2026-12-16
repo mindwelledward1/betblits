@@ -297,22 +297,19 @@ REVENUE_SHARE_CONTROLLER_IDS = [
     int(x) for x in os.environ.get('REVENUE_SHARE_CONTROLLER_IDS', '1,2').split(',') if x.strip().isdigit()
 ]
 AFFILIATE_AUTO_PAY = os.environ.get('AFFILIATE_AUTO_PAY', 'false').lower() == 'true'
-# In-play betting from api-football's /odds/live (on by default; set
-# SPORTSBOOK_LIVE_BETTING=false to disable). The feed is polled every SPORTSBOOK_LIVE_ODDS_INTERVAL seconds while anything could be in
-# play (base interval; the feed manager stretches it if the quota is tight); a match whose prices are older than
-# SPORTSBOOK_LIVE_ODDS_STALE seconds is suspended; in-play bets are confirmed
-# after SPORTSBOOK_LIVE_BET_DELAY seconds, re-checking price, suspension and score.
+# In-play betting from api-football (on by default; SPORTSBOOK_LIVE_BETTING=false
+# turns it off for good, whatever the admin switch says). While anything could be
+# in play the feed is polled for scores and clocks every 30 seconds, live odds every
+# 30 seconds and events/statistics every 60 seconds (the feed manager stretches
+# these only if the day's quota runs short). Every other live rule is set in
+# Admin -> Betting settings (LiveTradingSettings).
 SPORTSBOOK_LIVE_BETTING = os.environ.get('SPORTSBOOK_LIVE_BETTING', 'true').lower() == 'true'
-SPORTSBOOK_LIVE_ODDS_INTERVAL = float(os.environ.get('SPORTSBOOK_LIVE_ODDS_INTERVAL', '10'))
-# Live scores (score, clock, status for every match in play: one request per
-# poll, skipped while nothing could be live). Base interval; while the live odds
-# feed is flowing (it carries scores and clocks) it relaxes to once a minute.
-SPORTSBOOK_LIVE_SCORES_INTERVAL = float(os.environ.get('SPORTSBOOK_LIVE_SCORES_INTERVAL', '20'))
+SPORTSBOOK_LIVE_ODDS_INTERVAL = 30.0
+SPORTSBOOK_LIVE_SCORES_INTERVAL = 30.0
+SPORTSBOOK_LIVE_EVENTS_INTERVAL = 60.0
 # How often the live jobs wake up to ask the feed manager whether a call is due
 # (a wake-up with nothing due costs no API request).
 SPORTSBOOK_FEED_TICK = float(os.environ.get('SPORTSBOOK_FEED_TICK', '5'))
-SPORTSBOOK_LIVE_ODDS_STALE = int(os.environ.get('SPORTSBOOK_LIVE_ODDS_STALE', '60'))
-SPORTSBOOK_LIVE_BET_DELAY = int(os.environ.get('SPORTSBOOK_LIVE_BET_DELAY', '6'))
 
 # Multi-bet bonus: legs priced below SPORTSBOOK_ACCA_BONUS_MIN_ODDS don't count
 # towards a tier (tiers are edited in the admin); the bonus paid on one slip is
@@ -377,6 +374,12 @@ CELERY_BEAT_SCHEDULE = {
         # Wakes every few seconds; the feed manager decides when a call is due.
         'schedule': SPORTSBOOK_FEED_TICK,
         # A backed-up worker drops a stale run instead of queueing a pile of them.
+        'options': {'expires': SPORTSBOOK_FEED_TICK},
+    },
+    'sportsbook-sync-live-events': {
+        'task': 'apps.sportsbook.tasks.sync_live_events',
+        # Match tracker and red cards: the feed manager runs it about once a minute.
+        'schedule': SPORTSBOOK_FEED_TICK,
         'options': {'expires': SPORTSBOOK_FEED_TICK},
     },
     'sportsbook-settle-finished-fixtures': {

@@ -8,7 +8,7 @@ import { authedRequest, useApi } from '@/lib/use-api';
 
 interface Form {
   enabled: boolean; allow_partial: boolean; in_play: boolean; allow_singles: boolean; allow_multiples: boolean;
-  suspend_on_feed_pause: boolean; block_flagged_players: boolean;
+  block_flagged_players: boolean;
   margin_percent: string; live_margin_percent: string; min_amount: string; max_amount: string;
   max_percent_of_win: number | string; min_seconds_after_bet: number | string; live_until_minute: number | string;
   live_delay_seconds: number | string;
@@ -18,7 +18,7 @@ interface CashoutSettings extends Form {
   recent: { id: number; ticket: string; player_id: number; amount: string; stake: string; potential: string; full: boolean; created_at: string }[];
 }
 const FORM_KEYS: (keyof Form)[] = [
-  'enabled', 'allow_partial', 'in_play', 'allow_singles', 'allow_multiples', 'suspend_on_feed_pause', 'block_flagged_players',
+  'enabled', 'allow_partial', 'in_play', 'allow_singles', 'allow_multiples', 'block_flagged_players',
   'margin_percent', 'live_margin_percent', 'min_amount', 'max_amount', 'max_percent_of_win', 'min_seconds_after_bet',
   'live_until_minute', 'live_delay_seconds',
 ];
@@ -60,7 +60,6 @@ export function CashoutSettingsPanel() {
     ['allow_partial', 'Partial cash-out', 'Take part of the value and leave the rest riding.'],
     ['allow_singles', 'On single bets', 'Offer it on singles.'],
     ['allow_multiples', 'On multiples', 'Offer it on multiples (never on same-match combos).'],
-    ['suspend_on_feed_pause', 'Stop while the feed pauses a match', 'A dangerous attack, a VAR check: no cash-out until the feed resumes.'],
     ['block_flagged_players', 'Not for accounts under review', 'Players the fraud engine flagged can’t cash out.'],
   ];
 
@@ -82,13 +81,13 @@ export function CashoutSettingsPanel() {
           </div>
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted-foreground"><BsShieldCheck /> House protection</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Margin before kick-off (%)" hint="Taken off the fair value.">
+            <Field label="Deduction before kick-off (%)" hint="Taken off the ticket’s value at current odds. 10 by default.">
               <TextInput inputMode="decimal" value={String(form.margin_percent)} onChange={num('margin_percent')} />
             </Field>
-            <Field label="Margin in play (%)" hint={`Prices move fastest live. E.g. $10 at 2.00, now 1.25 → offer ${money(example)}.`}>
+            <Field label="Deduction in play (%)" hint={`10 by default. E.g. $10 at 2.00, now 1.25 → offer ${money(example)}.`}>
               <TextInput inputMode="decimal" value={String(form.live_margin_percent)} onChange={num('live_margin_percent')} />
             </Field>
-            <Field label="Offer at most (% of the possible win)" hint="An offer never goes above this share of what the ticket could still win. 0 = no cap.">
+            <Field label="Offer at most (% of the possible win)" hint="An offer never goes above this share of what the ticket could still win. 100 or 0 = no cap.">
               <TextInput inputMode="numeric" value={String(form.max_percent_of_win)} onChange={num('max_percent_of_win')} />
             </Field>
             <Field label="Most one cash-out pays ($)" hint="0 = no cap.">
@@ -100,7 +99,7 @@ export function CashoutSettingsPanel() {
             <Field label="Wait after placing (seconds)" hint="No cash-out on a ticket younger than this. Stops bet-and-cash-out tricks.">
               <TextInput inputMode="numeric" value={String(form.min_seconds_after_bet)} onChange={num('min_seconds_after_bet')} />
             </Field>
-            <Field label="No live cash-out from minute" hint="Late in a match prices are least reliable. 0 = all match.">
+            <Field label="No live cash-out from minute" hint="0 = the live closing minute (Betting settings).">
               <TextInput inputMode="numeric" value={String(form.live_until_minute)} onChange={num('live_until_minute')} />
             </Field>
             <Field label="Live cash-out check (seconds)" hint="In play the cash-out waits this long and is priced again; a goal meanwhile cancels it. 0–10.">
@@ -108,8 +107,8 @@ export function CashoutSettingsPanel() {
             </Field>
           </div>
           <p className="text-xs text-muted-foreground">
-            Always on: no offer during the bet stop after a goal, on a held or locked match, on a price the live feed isn’t quoting
-            now, on bonus tickets, or once any pick has lost.
+            Always on: no offer when any pick is locked or suspended (goal, red card, prices updating, closing minute) or has
+            lost, on free-bet tickets, or on tickets with picks that staff settle.
           </p>
           {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
           <div className="flex justify-end">

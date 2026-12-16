@@ -183,45 +183,25 @@ def offered_markets(qs):
 
 
 def live_betting_enabled() -> bool:
+    """The environment's master switch and the admin's Live betting on/off."""
     from django.conf import settings
-    return bool(getattr(settings, 'SPORTSBOOK_LIVE_BETTING', False))
+    if not getattr(settings, 'SPORTSBOOK_LIVE_BETTING', False):
+        return False
+    return bool(LiveTradingSettings.current().live_enabled)
 
 
-def _live_setting(name: str, default: int) -> int:
-    from django.conf import settings
-    return int(getattr(settings, name, default))
-
-
-def _live_stale_seconds() -> int:
-    from . import feed_manager
-    return feed_manager.live_odds_stale_seconds()
+def accept_delay_seconds() -> int:
+    return int(LiveTradingSettings.current().accept_delay_seconds)
 
 
 def in_play_bettable(event: Event, *, now=None) -> bool:
-    """Whether `event` is trading in play right now: live betting is on, the
-    match is in a traded period, an operator hasn't closed it, and the live feed
-    priced it within the last SPORTSBOOK_LIVE_ODDS_STALE seconds (a feed that
-    goes quiet suspends betting rather than leaving stale prices up) — unless
-    the operator keeps markets open until the lock minute."""
-    from datetime import timedelta
-
-    if not live_betting_enabled() or not event.is_open or event.status not in IN_PLAY_STATUSES:
-        return False
-    # Past the lock minute, or held by the guard/staff (live_guard).
-    if event.live_locked_at or event.live_hold_reason or event.live_odds_at is None:
+    """Whether `event` takes in-play bets right now: in a traded period and no
+    whole-match lock (live_guard.closed_reason). After the closing minute only
+    the markets kept open late trade (live_guard.kind_open_now)."""
+    if not event.is_open or event.status not in IN_PLAY_STATUSES:
         return False
     from . import live_guard
-    now = now or timezone.now()
-    if live_guard.wall_clock_locked(event, now=now):
-        return False  # the feed's clock went silent past the lock minute
-    if live_guard.betstop_active(event, now=now):
-        return False  # a goal just went in: everything waits for new prices
-    if LiveTradingSettings.current().keep_markets_open:
-        # A quiet feed doesn't suspend anything: markets stay open at their
-        # last prices until the lock. New bets are still only accepted once the
-        # feed confirms the price after placement (_live_recheck).
-        return True
-    return event.live_odds_at >= now - timedelta(seconds=_live_stale_seconds())
+    return live_guard.closed_reason(event, now=now) is None
 
 
 def _started(event: Event) -> bool:
@@ -247,16 +227,16 @@ def trading_state(event: Event, *, now=None) -> dict:
         'bettable': live or pre_match_bettable(event),
         'main_open': ((live and event.live_main_open and live_price_fresh(event, event.live_main_at))
                       or pre_match_bettable(event)),
-        # Why a match in play isn't taking bets (past the lock minute, or held).
+        # Why a match in play isn't taking bets (closed, goal, red card, prices updating...).
         'live_closed': closed_reason(event, now=now) if event.status in IN_PLAY_STATUSES else None,
-        # 1X2 picks the near-win guard refuses right now (greyed out on the boards).
+        # 1X2 picks locked right now (greyed out on the boards): big lead, low odds, closed.
         'main_blocked': _main_blocked(event) if live else [],
     }
 
 
 def _main_blocked(event: Event) -> list[str]:
-    from . import near_win
-    return near_win.main_blocked(event)
+    from . import live_guard
+    return live_guard.main_blocked(event)
 
 
 def _main_price(event: Event, selection: str) -> Optional[Decimal]:
@@ -295,11 +275,13 @@ def _check_event_bettable(event_id: int, selection: str = Selection.HOME, odds: 
         from . import live_guard
         if not live_guard.live_price_fresh(event, event.live_main_at):
             raise SelectionUnavailable(f'{event.name} — match result is suspended.')
+        if not live_guard.kind_open_now(event, 'match_result'):
+            raise SelectionUnavailable(f'{event.name} — {live_guard.CLOSED_MESSAGE.lower()}.')
         if live_guard.below_live_floor(current):
             raise SelectionUnavailable(f'{event.name} — that price is too short to take in play.')
-        from . import near_win
-        if near_win.main_near_won(event, selection):
-            raise SelectionUnavailable(f'{event.name} — that result is as good as decided, so it can’t be backed now.')
+        side = {Selection.HOME: 'home', Selection.DRAW: 'draw', Selection.AWAY: 'away'}.get(selection)
+        if side and live_guard.backs_leader(event, 'match_result', side):
+            raise SelectionUnavailable(f'{event.name} — that option is locked while the lead is this big.')
         if odds is not None and utils.quantize(odds) != utils.quantize(current):
             raise OddsChanged(
                 f'{event.name} — {selection}', utils.quantize(odds), current,
@@ -339,11 +321,9 @@ def outcome_unavailable(event: Event, market: Market, outcome: MarketOutcome, *,
         from . import live_guard
         if live_guard.outcome_decided(event, market, outcome):
             return f'{market.name} — {outcome.label} is already decided.'
-        if live_guard.below_live_floor(outcome.odds):
-            return f'{market.name} — {outcome.label} is too short a price to take in play.'
-        from . import near_win
-        if near_win.outcome_near_won(event, market, outcome):
-            return f'{market.name} — {outcome.label} is as good as decided, so it can’t be backed now.'
+        locked = live_guard.option_locked(event, market, outcome)
+        if locked:
+            return locked
         if not live_guard.live_price_fresh(event, outcome.live_priced_at):
             # A pre-match price, or one the live feed has stopped quoting.
             return f'{market.name} — {outcome.label} is suspended.'
@@ -382,7 +362,7 @@ def _schedule_confirmation(kind: str, obj_id: int) -> None:
         try:
             from .tasks import confirm_live_bet
             confirm_live_bet.apply_async(
-                args=(kind, obj_id), countdown=_live_setting('SPORTSBOOK_LIVE_BET_DELAY', 6), retry=False,
+                args=(kind, obj_id), countdown=accept_delay_seconds(), retry=False,
             )
         except Exception:  # noqa: BLE001 — broker down: the sweep confirms it instead
             logger.warning('could not schedule in-play confirmation for %s %s', kind, obj_id, exc_info=True)
@@ -489,8 +469,6 @@ def place_bet(
             free_bet=fb,
         )
         if in_play:
-            from . import live_guard
-            live_guard.check_stake_burst(event_id, selection=selection, outcome_id=outcome.id if outcome else None)
             _schedule_confirmation('bet', bet.id)
         return bet
 
@@ -507,8 +485,6 @@ def place_bet(
     bet.status = placed_status
     bet.save(update_fields=['status'])
     if in_play:
-        from . import live_guard
-        live_guard.check_stake_burst(event_id, selection=selection, outcome_id=outcome.id if outcome else None)
         _schedule_confirmation('bet', bet.id)
     return bet
 
@@ -870,10 +846,6 @@ def place_accumulator(
         slip.status = placed_status
         slip.save(update_fields=['status'])
     if in_play:
-        from . import live_guard
-        for n in normalised:
-            live_guard.check_stake_burst(n['event_id'], selection=n['selection'],
-                                         outcome_id=n['outcome'].id if n['outcome'] else None)
         _schedule_confirmation('slip', slip.id)
     return slip
 
@@ -987,15 +959,12 @@ def settle_lost_multiples() -> int:
 
 # -- in-play acceptance ---------------------------------------------------------
 
-_WAIT = 'wait'
-
-
 def _live_recheck(
     *, event_id: Optional[int], selection: str, outcome_id: Optional[int], odds: Decimal, placed_at, now,
 ) -> Optional[str]:
-    """Re-check one in-play pick after the acceptance delay. None = it stands,
-    _WAIT = the feed hasn't refreshed since the bet was struck, else the reason
-    it's rejected: a goal since placement, a suspension, or a price move."""
+    """Re-check one in-play pick after the safety delay. None = it stands, else
+    why it's refused: a goal or red card since placement, a lock, the option
+    decided or locked, or a price change."""
     if event_id is None:
         return None
     event = Event.objects.filter(pk=event_id).first()
@@ -1003,43 +972,30 @@ def _live_recheck(
         return 'the match is no longer available'
     if not _started(event):
         return None  # a pre-match leg in an in-play multiple — already accepted
-    if event.last_goal_at is not None and event.last_goal_at >= placed_at:
-        return 'the score changed'
+    for at in (event.last_goal_at, event.last_red_card_at):
+        if at is not None and at >= placed_at:
+            return 'the match situation changed'
     if not in_play_bettable(event, now=now):
-        return 'betting was suspended'
-    if event.live_feed_paused:
-        return _WAIT  # accepted only once the feed resumes at the same price
+        return 'betting was locked'
+    from . import live_guard
     if outcome_id is not None:
         outcome = MarketOutcome.objects.select_related('market').filter(pk=outcome_id).first()
         if (
             outcome is None or not outcome.market.is_open or outcome.market.settled
             or not outcome.is_open or outcome.result != MarketOutcome.Result.PENDING
         ):
-            return 'the selection was suspended'
-        from . import live_guard
+            return 'the selection was locked'
         if live_guard.outcome_decided(event, outcome.market, outcome):
             return 'the selection was decided'
-        from . import near_win
-        if near_win.outcome_near_won(event, outcome.market, outcome):
-            return 'the selection was as good as decided'
-        current, quoted_at = outcome.odds, outcome.live_priced_at
+        if live_guard.option_locked(event, outcome.market, outcome):
+            return 'the selection was locked'
+        current = outcome.odds
     else:
         current = _main_price(event, selection) if event.live_main_open else None
-        if current is None:
-            return 'the selection was suspended'
-        from . import near_win
-        if near_win.main_near_won(event, selection):
-            return 'the selection was as good as decided'
-        quoted_at = event.live_main_at
+        if current is None or selection in live_guard.main_blocked(event):
+            return 'the selection was locked'
     if utils.quantize(current) != utils.quantize(odds):
         return 'the price changed'
-    if event.prices_locked:
-        # Hand-set prices: the feed confirms the match state, not the price.
-        return _WAIT if event.live_odds_at <= placed_at else None
-    # The live feed must quote this very pick again, at the same price, after the
-    # bet was struck. A price the feed has stopped quoting is never confirmed.
-    if quoted_at is None or quoted_at <= placed_at:
-        return _WAIT
     return None
 
 
@@ -1061,7 +1017,8 @@ def _reject_accepting(obj, reason: str, *, now) -> None:
         from apps.notifications import services as notif_services
         notif_services.notify(
             player_id=obj.player_id, kind='account_alert', title='In-play bet not accepted',
-            body=f'Your {"multiple" if is_slip else "bet"} #{obj.id} was not accepted because {reason}. '
+            body=f'Some odds have changed. Please review your bet slip. Your {"multiple" if is_slip else "bet"} '
+                 f'#{obj.id} was not accepted ({reason}). '
                  + ('Your free bet is back.' if obj.free_bet_id else 'Your stake has been refunded.'),
         )
 
@@ -1069,10 +1026,9 @@ def _reject_accepting(obj, reason: str, *, now) -> None:
 @transaction.atomic
 def confirm_live_bet(kind: str, obj_id: int, *, now=None) -> str:
     """Accept or reject an in-play bet ('bet') or multiple ('slip') once the
-    acceptance delay has passed: every in-play pick must still be trading at the
-    price taken, with no goal since placement and a feed update after it.
-    Idempotent; returns the resulting status (still ACCEPTING if it's too early
-    or the feed hasn't refreshed yet)."""
+    safety delay has passed: every in-play pick must still be open at the price
+    taken, with no goal or red card and no lock since placement. Idempotent;
+    returns the resulting status (still ACCEPTING if it's too early)."""
     from datetime import timedelta
 
     now = now or timezone.now()
@@ -1082,7 +1038,7 @@ def confirm_live_bet(kind: str, obj_id: int, *, now=None) -> str:
         return ''
     if obj.status != model.Status.ACCEPTING:
         return obj.status
-    delay = timedelta(seconds=_live_setting('SPORTSBOOK_LIVE_BET_DELAY', 6))
+    delay = timedelta(seconds=accept_delay_seconds())
     if now - obj.placed_at < delay:
         return obj.status
 
@@ -1094,12 +1050,7 @@ def confirm_live_bet(kind: str, obj_id: int, *, now=None) -> str:
         _live_recheck(event_id=e, selection=sel, outcome_id=o, odds=odds, placed_at=obj.placed_at, now=now)
         for e, sel, o, odds in picks
     ]
-    reason = next((r for r in reasons if r not in (None, _WAIT)), None)
-    if reason is None and _WAIT in reasons:
-        stale = timedelta(seconds=_live_stale_seconds())
-        if now - obj.placed_at < delay + stale:
-            return obj.status
-        reason = 'the live price could not be confirmed'
+    reason = next((r for r in reasons if r is not None), None)
     if reason is not None:
         _reject_accepting(obj, reason, now=now)
         return obj.status
@@ -1114,7 +1065,7 @@ def confirm_accepting_bets(*, now=None) -> int:
     from datetime import timedelta
 
     now = now or timezone.now()
-    cutoff = now - timedelta(seconds=_live_setting('SPORTSBOOK_LIVE_BET_DELAY', 6))
+    cutoff = now - timedelta(seconds=accept_delay_seconds())
     resolved = 0
     for kind, model in (('bet', Bet), ('slip', BetSlip)):
         ids = model.objects.filter(status=model.Status.ACCEPTING, placed_at__lte=cutoff).values_list('id', flat=True)
@@ -1299,16 +1250,10 @@ def apply_feed_markets(event: Event, markets: tuple[FeedMarketData, ...] | list[
     offering are suspended (not deleted — bets may reference them). Settled
     markets are never touched. Returns the number of markets in the feed.
 
-    While the operator keeps markets open until the lock minute, nothing the
-    feed leaves out or suspends is closed: those markets and outcomes stay open
-    at their last price for the grace period (LiveTradingSettings), then close
-    until quoted again; what play has already decided is shut at once.
-
     `live_at` (the live feed's time for this delivery) stamps every outcome the
     feed quoted, which is what makes its price takeable in play."""
     from . import live_guard
     quoted: list[int] = []
-    keep_open = live_guard.keep_markets_open()
     existing = {m.key: m for m in Market.objects.filter(event=event).prefetch_related('outcomes')}
     seen: set[str] = set()
     for data in markets:
@@ -1362,7 +1307,7 @@ def apply_feed_markets(event: Event, markets: tuple[FeedMarketData, ...] | list[
             if changed:
                 outcome.save(update_fields=changed)
         for key, outcome in outcomes.items():
-            if key not in feed_keys and outcome.is_open and not keep_open:
+            if key not in feed_keys and outcome.is_open:
                 outcome.is_open = False
                 outcome.save(update_fields=['is_open'])
 
@@ -1371,7 +1316,7 @@ def apply_feed_markets(event: Event, markets: tuple[FeedMarketData, ...] | list[
             market.is_open = False
             market.save(update_fields=['is_open'])
             continue
-        if key not in seen and market.is_open and not market.settled and not keep_open:
+        if key not in seen and market.is_open and not market.settled:
             market.is_open = False
             market.save(update_fields=['is_open'])
     if live_at is not None:
@@ -1469,6 +1414,8 @@ def sync_fixture(fixture: FixtureUpdate) -> Optional[Event]:
     }
     if fixture.facts is not None:
         live_fields['match_facts'] = fixture.facts
+    if fixture.tracker is not None:
+        update_fields += _apply_tracker(event, fixture.tracker)
     # The minute-by-minute fixtures poll lags the live odds feed: while a match is
     # in play it may only add goals, never roll back a score the live feed has
     # already moved (which would also restamp last_goal_at and reject fair bets).
@@ -1498,6 +1445,37 @@ def sync_fixture(fixture: FixtureUpdate) -> Optional[Event]:
         settle_event_markets(event.id, score_for_event(event), final=fixture.facts is not None)
 
     return event
+
+
+def _apply_tracker(event: Event, tracker: dict, *, now=None) -> list[str]:
+    """Store the match tracker; a new red card stamps last_red_card_at, which
+    locks the match for a moment (live_guard.redcard_active)."""
+    from .clients import red_cards
+    fields: list[str] = []
+    if red_cards(tracker) > red_cards(event.live_tracker):
+        event.last_red_card_at = now or timezone.now()
+        fields.append('last_red_card_at')
+    if event.live_tracker != tracker:
+        event.live_tracker = tracker
+        fields.append('live_tracker')
+    return fields
+
+
+def sync_live_events(*, now=None) -> int:
+    """Events and statistics for every match in play (goals, cards, substitutions,
+    VAR, possession...): the match tracker and red-card locks. One request per 20
+    matches. Skipped, with no API call, while nothing is live."""
+    if not anything_maybe_live(now=now):
+        return 0
+    ids = list(Event.objects.filter(
+        provider=ApiFootballClient.provider_name, status__in=IN_PLAY_STATUSES, external_id__isnull=False,
+    ).values_list('external_id', flat=True))
+    if not ids:
+        return 0
+    fixtures = ApiFootballClient().fetch_fixtures_by_ids(ids)
+    for fixture in fixtures:
+        sync_fixture(fixture)
+    return len(fixtures)
 
 
 def _note_goal(event: Event, home, away, *, now=None) -> list[str]:
@@ -1963,16 +1941,9 @@ def apply_live_odds(snapshot: LiveOddsSnapshot, *, now=None) -> Optional[Event]:
     )
     if event is None:
         return None
-    from datetime import timedelta
-
     from . import live_guard
 
     now = now or timezone.now()
-    old_score, old_elapsed = (event.score_home, event.score_away), event.elapsed
-    old_prices = (event.odds, event.odds_draw, event.odds_away)
-    # Consecutive live prices only: the first live price after pre-match (or a
-    # quiet feed) may legitimately be far from the last one.
-    was_live = event.live_odds_at is not None and now - event.live_odds_at <= timedelta(seconds=60)
     fields: list[str] = []
     fields += _note_goal(event, snapshot.goals_home, snapshot.goals_away, now=now)
     code = _LIVE_STATUS_CODES.get((snapshot.status or '').strip().lower())
@@ -1987,50 +1958,25 @@ def apply_live_odds(snapshot: LiveOddsSnapshot, *, now=None) -> Optional[Event]:
         if value is not None and getattr(event, field) != value:
             setattr(event, field, value)
             fields.append(field)
-
-    fields += live_guard.check_feed(event, old_score=old_score, old_elapsed=old_elapsed, now=now)
     fields += live_guard.check_clock(event, now=now)
-    if (snapshot.one_x_two is not None and was_live and not event.prices_locked
-            and event.status in IN_PLAY_STATUSES):
-        fields += live_guard.check_price_jump(event, old_prices, snapshot.one_x_two, now=now)
-    # A brief pause by the feed (a dangerous attack, a VAR check) keeps the
-    # match open at its last live prices unless the operator chose to suspend
-    # on every pause; a match that was never priced live can't ride one out.
-    cfg = LiveTradingSettings.load()
-    paused = snapshot.blocked or snapshot.main_suspended
-    stale = timedelta(seconds=_live_stale_seconds())
-    # Kept-open markets ride out a pause however long it lasts (until the lock).
-    ride_out = (paused and event.live_odds_at is not None
-                and (cfg.keep_markets_open
-                     or (not cfg.suspend_on_feed_pause and now - event.live_odds_at <= stale)))
-    tradable = (not snapshot.finished and (not paused or ride_out) and event.is_open
+    # Blocked or stopped by the feed: every market on the match is suspended at once.
+    tradable = (not snapshot.finished and not snapshot.blocked and event.is_open
                 and event.status in IN_PLAY_STATUSES and not event.live_locked_at and not event.live_hold_reason)
     if not tradable:
-        if event.live_odds_at is not None or event.live_main_open or event.live_feed_paused:
-            event.live_odds_at, event.live_main_open, event.live_feed_paused = None, False, False
-            fields += ['live_odds_at', 'live_main_open', 'live_feed_paused']
+        if event.live_odds_at is not None or event.live_main_open:
+            event.live_odds_at, event.live_main_open = None, False
+            fields += ['live_odds_at', 'live_main_open']
         if fields:
             event.save(update_fields=sorted(set(fields)))  # post_save publishes the new state
         return event
-    if ride_out:
-        # Prices and markets stay as they were; bets placed now wait (_live_recheck).
-        event.live_feed_paused = True
-        event.live_odds_at = now
-        fields += ['live_feed_paused', 'live_odds_at']
-        event.save(update_fields=sorted(set(fields)))
-        live_guard.close_decided(event)  # a goal may have gone in during the pause
-        return event
-    if event.live_feed_paused:
-        event.live_feed_paused = False
-        fields.append('live_feed_paused')
 
     # An operator's hand-set prices stand; the feed still drives score and state.
     if snapshot.one_x_two is not None and not event.prices_locked:
         event.odds, event.odds_draw, event.odds_away = snapshot.one_x_two
         event.has_odds = True
         fields += ['odds', 'odds_draw', 'odds_away', 'previous_odds', 'has_odds']
-    # With markets kept open, a feed that leaves the 1X2 out doesn't close it.
-    event.live_main_open = snapshot.one_x_two is not None or (cfg.keep_markets_open and event.live_main_open)
+    # The feed leaving the 1X2 out (or suspending it) closes it until it's quoted again.
+    event.live_main_open = snapshot.one_x_two is not None and not snapshot.main_suspended
     event.live_odds_at = now
     fields += ['live_main_open', 'live_odds_at']
     if snapshot.one_x_two is not None:
@@ -2089,21 +2035,9 @@ def sync_live_odds(*, now=None) -> int:
         return 0
     for snapshot in snapshots:
         apply_live_odds(snapshot, now=now)
-    # A match missing from the feed for longer than the stale window has
-    # stopped being priced: stop trading it, and the save publishes the lock to
-    # every open board and slip. One missed poll doesn't lock it.
-    from datetime import timedelta
-
-    from . import live_guard
-    if live_guard.keep_markets_open():
-        return len(snapshots)  # nothing is suspended by the feed going quiet
-    priced = {s.external_id for s in snapshots}
-    stale = timedelta(seconds=_live_stale_seconds())
-    for event in Event.objects.filter(
-        provider=ApiFootballClient.provider_name, live_odds_at__lt=now - stale,
-    ).exclude(external_id__in=priced):
-        event.live_odds_at, event.live_main_open, event.live_feed_paused = None, False, False
-        event.save(update_fields=['live_odds_at', 'live_main_open', 'live_feed_paused'])
+    # A match missing from the feed is left alone: once its prices are older
+    # than the price age limit it is locked ("Prices are being updated") until
+    # fresh odds arrive (live_guard.prices_stale).
     return len(snapshots)
 
 
@@ -2120,7 +2054,7 @@ def current_prices(*, event_ids: list[int], outcome_ids: list[int]) -> dict:
         }
         for e in Event.objects.filter(pk__in=event_ids)
     }
-    from . import near_win
+    from . import live_guard
     outcomes = {}
     for o in MarketOutcome.objects.filter(pk__in=outcome_ids).select_related('market', 'market__event'):
         event = o.market.event
@@ -2131,7 +2065,8 @@ def current_prices(*, event_ids: list[int], outcome_ids: list[int]) -> dict:
             'open': bool(
                 event_ok and o.market.is_open and not o.market.settled
                 and o.is_open and o.result == MarketOutcome.Result.PENDING
-                and not (in_play and near_win.outcome_near_won(event, o.market, o))
+                and not (in_play and (live_guard.outcome_decided(event, o.market, o)
+                                      or live_guard.option_locked(event, o.market, o)))
             ),
         }
     return {'events': events, 'outcomes': outcomes}

@@ -33,7 +33,7 @@ from django.utils import timezone
 from apps.wallet import services as wallet_services
 
 from . import utils
-from .models import Bet, BetLeg, BetSlip, Cashout, CashoutSettings, Event, MarketOutcome, Selection
+from .models import Bet, BetLeg, BetSlip, Cashout, CashoutSettings, Event, Market, MarketOutcome, Selection
 
 CENT = Decimal('0.01')
 
@@ -81,6 +81,8 @@ def _current_price(event: Optional[Event], selection: str, outcome: Optional[Mar
     if outcome is not None:
         market = outcome.market
         event = market.event
+        if market.kind == Market.Kind.MANUAL:
+            return None  # settled by staff: no cash-out
         if market.settled or not market.is_open or not outcome.is_open or outcome.result != MarketOutcome.Result.PENDING:
             return None
         if _started(event):
@@ -95,6 +97,9 @@ def _current_price(event: Optional[Event], selection: str, outcome: Optional[Mar
         if _started(event):
             if not event.live_main_open or not _live_ok(event, cfg, event.live_main_at, now=now):
                 return None
+            from .live_guard import main_blocked
+            if selection in main_blocked(event):
+                return None
         elif not pre_match_bettable(event):
             return None
         price = _main_price(event, selection)
@@ -104,14 +109,14 @@ def _current_price(event: Optional[Event], selection: str, outcome: Optional[Mar
 
 
 def _live_ok(event: Event, cfg: CashoutSettings, priced_at, *, now=None) -> bool:
-    """A match in play can be cashed out against only while nothing is off: in-play cash-out
-    on, the match trading (not held, locked or in the bet stop after a goal), the feed not
-    paused, the price one the feed is quoting now, and before the late cut-off minute."""
-    from .live_guard import live_price_fresh
+    """A match in play can be cashed out against only while nothing is locked: in-play
+    cash-out on, the match open (no goal, red card, stale-price or staff lock), the price
+    one the feed is quoting now, and before the closing minute."""
+    from .live_guard import live_price_fresh, past_closing_minute
     from .services import in_play_bettable
     if not cfg.in_play or not in_play_bettable(event, now=now):
         return False
-    if cfg.suspend_on_feed_pause and event.live_feed_paused:
+    if past_closing_minute(event):
         return False
     if cfg.live_until_minute and (event.elapsed or 0) >= cfg.live_until_minute:
         return False

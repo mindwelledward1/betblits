@@ -447,7 +447,7 @@ class AdminCashoutSettingsView(APIView):
     """GET/PUT /api/admin/sportsbook/cashout/ — cash-out switches and margin, the house
     protection rules, plus what has been cashed out (today, all time, the latest)."""
     permission_classes = [IsAdminUser]
-    BOOLS = ('suspend_on_feed_pause', 'block_flagged_players', 'allow_singles', 'allow_multiples')
+    BOOLS = ('block_flagged_players', 'allow_singles', 'allow_multiples')
     INTS = ('max_percent_of_win', 'min_seconds_after_bet', 'live_until_minute', 'live_delay_seconds')
 
     def _payload(self):
@@ -549,15 +549,55 @@ class AdminUnlockMarketsView(APIView):
         return Response(report)
 
 
+class LiveRulesView(APIView):
+    """GET /api/live-rules/ — the live-betting and cash-out numbers in force, for
+    the player's Betting rules page (it updates by itself when staff change them)."""
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def get(self, request):
+        from .models import CashoutSettings, LiveTradingSettings
+        from .services import live_betting_enabled
+        cfg, co = LiveTradingSettings.load(), CashoutSettings.load()
+        late = dict(LATE_MARKET_CHOICES)
+        return Response({
+            'live_enabled': live_betting_enabled(), 'lock_minute': cfg.lock_minute,
+            'late_markets': [late.get(k, k) for k in cfg.late_market_kinds or []], 'late_minute': cfg.late_minute,
+            'accept_delay_seconds': cfg.accept_delay_seconds, 'price_age_seconds': cfg.live_price_grace_seconds,
+            'goal_lock_seconds': cfg.betstop_seconds, 'red_card_lock_seconds': cfg.redcard_lock_seconds,
+            'big_lead_goals': cfg.big_lead_goals, 'live_min_odds': f'{cfg.live_min_odds:.2f}',
+            'cashout_enabled': co.enabled, 'cashout_in_play': co.in_play,
+            'cashout_deduction': f'{co.live_margin_percent:.2f}',
+            'cashout_prematch_deduction': f'{co.margin_percent:.2f}',
+        })
+
+
+# Kinds of market the operator may keep open after the closing minute.
+LATE_MARKET_CHOICES = [
+    ('match_result', 'Match result (1X2)'), ('double_chance', 'Double chance'), ('draw_no_bet', 'Draw no bet'),
+    ('over_under', 'Total goals (over/under)'), ('home_over_under', 'Home team goals'),
+    ('away_over_under', 'Away team goals'), ('btts', 'Both teams to score'), ('correct_score', 'Correct score'),
+    ('exact_goals', 'Exact goals'), ('odd_even', 'Odd/even goals'), ('asian_handicap', 'Asian handicap'),
+    ('handicap_result', 'Handicap (3-way)'),
+]
+
+
 class AdminLiveTradingSettingsView(APIView):
-    """GET/PUT /api/admin/sportsbook/live-trading/ — the in-play guard: the
-    minute live betting closes for good, and when a match is suspended for
-    review (a price jump with no goal, a burst of money on one pick). Also
-    lists the matches held right now."""
+    """GET/PUT /api/admin/sportsbook/live-trading/ — every in-play rule (live_guard):
+    live on/off, closing minute, late markets and their minute, safety delay, price
+    age limit, goal and red-card lock seconds, big-lead goals and lowest odds. Also
+    lists the matches staff have suspended."""
     permission_classes = [IsAdminUser]
-    FIELDS = ('lock_minute', 'price_jump_percent', 'burst_minutes', 'live_price_grace_seconds', 'near_win_percent',
-              'betstop_seconds')
-    FLAGS = ('hold_on_bad_feed', 'suspend_on_feed_pause', 'keep_markets_open')
+    # field: (lowest, highest, message)
+    INTS = {
+        'lock_minute': (0, 120, 'Closing minute: 0–120 (0 = never).'),
+        'late_minute': (1, 120, 'Late markets minute: 1–120.'),
+        'accept_delay_seconds': (0, 30, 'Safety delay: 0–30 seconds.'),
+        'live_price_grace_seconds': (15, 600, 'Price age limit: 15–600 seconds.'),
+        'betstop_seconds': (0, 300, 'Goal lock: 0–300 seconds (0 = off).'),
+        'redcard_lock_seconds': (0, 300, 'Red card lock: 0–300 seconds (0 = off).'),
+        'big_lead_goals': (0, 10, 'Big lead: 0–10 goals (0 = off).'),
+    }
 
     def _payload(self):
         from .models import Event, LiveTradingSettings
@@ -565,9 +605,11 @@ class AdminLiveTradingSettingsView(APIView):
         held = Event.objects.exclude(live_hold_reason='').exclude(
             status__in=('FT', 'AET', 'PEN')).order_by('-live_hold_at')[:50]
         return {
-            **{f: getattr(cfg, f) for f in (*self.FIELDS, *self.FLAGS)}, 'burst_amount': f'{cfg.burst_amount:.2f}',
+            'live_enabled': cfg.live_enabled,
+            **{f: getattr(cfg, f) for f in self.INTS},
             'live_min_odds': f'{cfg.live_min_odds:.2f}',
-            'near_win_goals_per_90': f'{cfg.near_win_goals_per_90:.2f}',
+            'late_market_kinds': list(cfg.late_market_kinds or []),
+            'late_market_choices': [{'kind': k, 'label': label} for k, label in LATE_MARKET_CHOICES],
             'held': [{'id': e.id, 'name': e.name, 'status': e.status, 'elapsed': e.elapsed,
                       'reason': e.live_hold_reason, 'held_at': e.live_hold_at} for e in held],
         }
@@ -583,41 +625,34 @@ class AdminLiveTradingSettingsView(APIView):
         cfg = LiveTradingSettings.load()
         old_lock = cfg.lock_minute
         try:
-            for f in self.FIELDS:
+            for f in self.INTS:
                 if f in request.data:
                     setattr(cfg, f, int(request.data[f]))
-            for f in self.FLAGS:
-                if f in request.data:
-                    setattr(cfg, f, bool(request.data[f]))
-            if 'burst_amount' in request.data:
-                cfg.burst_amount = Decimal(str(request.data['burst_amount'])).quantize(Decimal('0.01'))
+            if 'live_enabled' in request.data:
+                cfg.live_enabled = bool(request.data['live_enabled'])
             if 'live_min_odds' in request.data:
                 cfg.live_min_odds = Decimal(str(request.data['live_min_odds'])).quantize(Decimal('0.01'))
-            if 'near_win_goals_per_90' in request.data:
-                cfg.near_win_goals_per_90 = Decimal(str(request.data['near_win_goals_per_90'])).quantize(Decimal('0.01'))
+            if 'late_market_kinds' in request.data:
+                allowed = {k for k, _ in LATE_MARKET_CHOICES}
+                kinds = request.data['late_market_kinds'] or []
+                if not isinstance(kinds, list) or any(str(k) not in allowed for k in kinds):
+                    raise ValueError
+                cfg.late_market_kinds = sorted({str(k) for k in kinds})
         except (InvalidOperation, ValueError, TypeError):
-            return Response({'detail': 'Enter whole numbers (and an amount).'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'Enter whole numbers and a valid price.'}, status=status.HTTP_400_BAD_REQUEST)
+        for f, (low, high, message) in self.INTS.items():
+            if not low <= getattr(cfg, f) <= high:
+                return Response({'detail': message}, status=status.HTTP_400_BAD_REQUEST)
         if cfg.live_min_odds != 0 and not Decimal('1') <= cfg.live_min_odds <= Decimal('3'):
-            return Response({'detail': 'The shortest live price is 1.00–3.00 (0 = off).'}, status=status.HTTP_400_BAD_REQUEST)
-        if cfg.near_win_percent != 0 and not 50 <= cfg.near_win_percent <= 99:
-            return Response({'detail': 'Refuse picks at 50–99% likely to win (0 = off).'}, status=status.HTTP_400_BAD_REQUEST)
-        if not Decimal('0.5') <= cfg.near_win_goals_per_90 <= Decimal('6'):
-            return Response({'detail': 'Goals per 90 minutes for the near-win guard: 0.50–6.00.'},
-                            status=status.HTTP_400_BAD_REQUEST)
-        if not 0 <= cfg.betstop_seconds <= 180:
-            return Response({'detail': 'Bet stop after a goal: 0–180 seconds (0 = off).'}, status=status.HTTP_400_BAD_REQUEST)
-        if not 15 <= cfg.live_price_grace_seconds <= 600:
-            return Response({'detail': 'A selection the live feed stops pricing stays open 15–600 seconds.'},
-                            status=status.HTTP_400_BAD_REQUEST)
-        if not 0 <= cfg.lock_minute <= 120 or not 0 <= cfg.price_jump_percent <= 1000 or cfg.burst_minutes < 1 or cfg.burst_amount < 0:
-            return Response({'detail': 'Lock minute 0–120 (0 = never), price jump 0–1000% (0 = off), '
-                                       'a window of at least a minute, and a non-negative amount (0 = off).'},
+            return Response({'detail': 'Lowest odds offered: 1.00–3.00 (0 = off).'}, status=status.HTTP_400_BAD_REQUEST)
+        if cfg.late_market_kinds and cfg.late_minute <= cfg.lock_minute:
+            return Response({'detail': 'The late markets minute must be after the closing minute.'},
                             status=status.HTTP_400_BAD_REQUEST)
         cfg.save()
-        if cfg.lock_minute != old_lock and (cfg.lock_minute == 0 or cfg.lock_minute > old_lock):
-            from . import live_guard
-            live_guard.release_locks(cfg.lock_minute)  # a later (or no) lock reopens matches the old one closed
+        from . import live_guard
+        if live_guard.final_minute() > old_lock:
+            live_guard.release_locks(live_guard.final_minute())  # a later minute reopens matches the old one closed
         accounts_services.audit(None, 'live_trading_settings', request,
-                                **{f: str(getattr(cfg, f)) for f in (*self.FIELDS, *self.FLAGS, 'burst_amount', 'live_min_odds',
-                                                                   'near_win_goals_per_90')})
+                                **{f: str(getattr(cfg, f)) for f in (*self.INTS, 'live_enabled', 'live_min_odds',
+                                                                   'late_market_kinds')})
         return Response(self._payload())

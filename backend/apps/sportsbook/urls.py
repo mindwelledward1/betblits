@@ -7,7 +7,7 @@ from .admin_tickets import (
 )
 from .player_tickets import MyTicketsView, PublicTicketView
 from .views import (
-    AdminBetViewSet, AdminCashoutSettingsView, AdminLiveTradingSettingsView, AdminUnlockMarketsView, BetSlipViewSet, BetViewSet, BookingCodeCreateView,
+    AdminBetViewSet, AdminCashoutSettingsView, AdminLiveTradingSettingsView, LiveRulesView, AdminUnlockMarketsView, BetSlipViewSet, BetViewSet, BookingCodeCreateView,
     BetSlipCheckView, BookingCodeDetailView, CashoutOffersView, EventViewSet, MultiBetBonusView,
 )
 
@@ -33,6 +33,7 @@ urlpatterns = [
     path('admin/tickets/<str:ticket>/reverse/', AdminTicketReverseView.as_view(), name='admin-ticket-reverse'),
     path('admin/sportsbook/cashout/', AdminCashoutSettingsView.as_view(), name='admin-sb-cashout'),
     path('admin/sportsbook/live-trading/', AdminLiveTradingSettingsView.as_view(), name='admin-sb-live-trading'),
+    path('live-rules/', LiveRulesView.as_view(), name='live-rules'),
     path('admin/sportsbook/unlock-markets/', AdminUnlockMarketsView.as_view(), name='admin-sb-unlock-markets'),
     path('admin/sportsbook/feed/', FeedSettingsView.as_view(), name='admin-sb-feed'),
     path('admin/sportsbook/feed/test/', FeedTestView.as_view(), name='admin-sb-feed-test'),

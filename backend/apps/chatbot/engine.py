@@ -1325,8 +1325,8 @@ class Conversation(MenuMixin, SignInMixin):
         return [_reply(text, 'TICKETS', 'GAMES')]
 
     def _report_later(self, kind: str, ticket_id: int) -> None:
-        from django.conf import settings
-        delay = int(getattr(settings, 'SPORTSBOOK_LIVE_BET_DELAY', 6)) + 4
+        from apps.sportsbook.services import accept_delay_seconds
+        delay = accept_delay_seconds() + 4
         channel, address = self.channel, self.address
 
         def run():

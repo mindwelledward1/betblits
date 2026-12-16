@@ -6,6 +6,7 @@ import { BsChevronLeft, BsChevronDown, BsCheckCircleFill, BsSearch, BsXCircleFil
 import { OddsButton } from '@/components/odds-button';
 import { CombinedPicks, useCombos } from '@/components/combined-picks';
 import { LiveBadge, TeamBadge, sportMeta } from '@/components/event-row';
+import { MatchTracker } from '@/components/match-tracker';
 import { useLiveOdds } from '@/lib/use-live-odds';
 import { useLiveMarkets } from '@/lib/use-live-markets';
 import { formatOdds, useSettings } from '@/lib/settings-context';
@@ -477,9 +478,14 @@ export function EventMarkets({ ev }: { ev: EventItem }) {
         <BsChevronLeft size={11} /> {sport.label}
       </Link>
 
+      {liveNow && ev.sport === 'football' && (
+        <MatchTracker tracker={ev.live_tracker} home={home} away={away ?? 'Away'} scoreHome={cur.score_home}
+          scoreAway={cur.score_away} clock={clock} closedReason={cur.live_closed} />
+      )}
+
       {/* Scoreboard */}
       {/* Compact on phones so the markets start on the first screen. */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary to-[#0f0a2b] p-4 text-white shadow-lg sm:p-7">
+      {!(liveNow && ev.sport === 'football') && <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary to-[#0f0a2b] p-4 text-white shadow-lg sm:p-7">
         <div className="mb-3 flex items-center gap-2 text-xs font-bold text-white/70 sm:mb-5">
           {SportIcon && <SportIcon size={14} />}
           <span>{sport.label}</span>
@@ -518,7 +524,7 @@ export function EventMarkets({ ev }: { ev: EventItem }) {
             )}
           </div>
         </div>
-      </div>
+      </div>}
 
       {facts && (facts.corners || facts.yellow || facts.goals?.length) ? (
         <div className="grid gap-3 rounded-2xl border border-border bg-card p-4 text-sm sm:grid-cols-2">

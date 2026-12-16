@@ -79,7 +79,7 @@ export default async function SportsbookPage({ searchParams }: PageProps) {
       {/* The visible design has no page heading; this one is for search engines and screen readers. */}
       <h1 className="sr-only">{seo.h1}</h1>
       {/* Fallback for live data when the realtime socket is down; a hiccup fetching the list quietly retries. */}
-      {(events.some(isLive) || failed) && <AutoRefresh seconds={failed ? 10 : 30} />}
+      {(events.some(isLive) || failed) && <AutoRefresh seconds={failed ? 10 : 15} connectedSeconds={events.some(isLive) ? 15 : 120} />}
       {/* Always mounted: it keeps itself live, so a banner added while this page is open appears without a reload. */}
       <SportsbookHero banners={banners} />
       {events.length === 0 ? (

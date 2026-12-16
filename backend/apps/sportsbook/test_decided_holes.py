@@ -26,7 +26,6 @@ pytestmark = pytest.mark.strict_bets
 class LivePricesOnlyInPlay(InPlayBase):
     def setUp(self):
         super().setUp()
-        LiveTradingSettings.objects.update_or_create(pk=1, defaults={'keep_markets_open': True})
         # A pre-match handicap the live feed never prices: home +1.5 at 1.30.
         m = Market.objects.create(event=self.event, key='asian_handicap:ft:1.5', name='Asian handicap',
                                   kind='asian_handicap', line=D('1.5'))
@@ -66,21 +65,17 @@ class LivePricesOnlyInPlay(InPlayBase):
         self.assertTrue(live_guard.live_price_fresh(self.event, self.over_2_5().live_priced_at))
         self.assertTrue(self.over_2_5().is_open)
 
-    def test_a_bet_confirms_only_when_the_feed_quotes_that_pick_again(self):
+    def test_a_pick_the_feed_stops_quoting_during_the_delay_is_refused(self):
         self.feed(at=self.t0)
         btts = MarketOutcome.objects.get(market__event=self.event, market__key='btts:ft', key='yes')
         bet = self.back(btts)
         no_btts = [b for b in FEED_ODDS if b['name'] != 'Both Teams to Score']
-        later = bet.placed_at + timedelta(seconds=8)
-        self.feed(at=later, odds=no_btts)                         # the match updates, this pick isn't quoted
-        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=later), 'accepting')
-        end = bet.placed_at + timedelta(seconds=40)
-        self.feed(at=end, odds=no_btts)
-        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=end), 'rejected')        # never confirmed: refunded
+        later = bet.placed_at + timedelta(seconds=3)
+        self.feed(at=later, odds=no_btts)                         # the feed suspends this pick
+        self.assertEqual(sb.confirm_live_bet('bet', bet.id, now=later + timedelta(seconds=4)), 'rejected')
         self.assertEqual(wallet.get_balances(self.player.id)['deposit'], D('100.00'))
         bet2 = self.back(self.over_2_5())
-        self.feed(at=bet2.placed_at + timedelta(seconds=8))       # quoted again at the same price
-        self.assertEqual(sb.confirm_live_bet('bet', bet2.id, now=bet2.placed_at + timedelta(seconds=8)), 'open')
+        self.assertEqual(sb.confirm_live_bet('bet', bet2.id, now=bet2.placed_at + timedelta(seconds=7)), 'open')
 
     def test_the_live_match_result_needs_a_live_quote_too(self):
         self.feed(at=self.t0)
@@ -97,7 +92,7 @@ class LivePricesOnlyInPlay(InPlayBase):
         staff = APIClient()
         staff.force_authenticate(User.objects.create_superuser('ops', 'o@example.com', 'x'))
         url = '/api/admin/sportsbook/live-trading/'
-        self.assertEqual(staff.get(url).json()['live_price_grace_seconds'], 60)
+        self.assertEqual(staff.get(url).json()['live_price_grace_seconds'], 30)
         self.assertEqual(staff.put(url, {'live_price_grace_seconds': 120}, format='json').json()['live_price_grace_seconds'], 120)
         self.assertEqual(staff.put(url, {'live_price_grace_seconds': 5}, format='json').status_code, 400)
 

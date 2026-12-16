@@ -85,19 +85,23 @@ def _fast_whatsapp(request, settings, django_db_blocker):
 
 
 @pytest.fixture(autouse=True)
-def _no_betstop(request, django_db_blocker):
-    """Tests of other in-play features score goals and expect trading to go on: the bet stop
-    after a goal has its own tests (marker `betstop`)."""
-    if request.node.get_closest_marker('betstop'):
+def _plain_live_rules(request, django_db_blocker):
+    """Tests of other in-play features score goals and keep trading: the live
+    locks (goal, red card, big lead, closing minute, odds floor) have their own
+    tests (marker `live_rules`)."""
+    if request.node.get_closest_marker('live_rules'):
         return
     from django.test import TransactionTestCase
     cls = request.node.cls
     if not (cls and issubclass(cls, TransactionTestCase)):
         return
+    from decimal import Decimal
     from apps.sportsbook.models import LiveTradingSettings
     with django_db_blocker.unblock():
         LiveTradingSettings.load()
-        LiveTradingSettings.objects.filter(pk=1).update(betstop_seconds=0)
+        LiveTradingSettings.objects.filter(pk=1).update(
+            betstop_seconds=0, redcard_lock_seconds=0, big_lead_goals=0, lock_minute=0,
+            live_min_odds=Decimal('1.05'), live_price_grace_seconds=60, accept_delay_seconds=6)
 
 
 @pytest.fixture(autouse=True)
@@ -114,7 +118,7 @@ def _plain_cashout(request, django_db_blocker):
     with django_db_blocker.unblock():
         CashoutSettings.load()
         CashoutSettings.objects.filter(pk=1).update(min_seconds_after_bet=0, live_delay_seconds=0, live_until_minute=0,
-                                                    max_percent_of_win=0, live_margin_percent=5)
+                                                    max_percent_of_win=0, margin_percent=5, live_margin_percent=5)
 
 
 @pytest.fixture(autouse=True)

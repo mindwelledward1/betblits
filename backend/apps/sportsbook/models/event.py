@@ -81,15 +81,15 @@ class Event(models.Model):
     # feed is still quoting it (live_guard.live_price_fresh).
     live_priced_at = models.DateTimeField(null=True, blank=True)
     live_main_at = models.DateTimeField(null=True, blank=True)
-    # The feed has paused this match for a moment (LiveTradingSettings.
-    # suspend_on_feed_pause off): its markets stay open at the last prices, and
-    # in-play bets wait for the feed to resume before they're accepted.
-    live_feed_paused = models.BooleanField(default=False)
-    # In-play trading closes for good once the match clock reaches the lock
-    # minute (LiveTradingSettings): set once, never cleared (live_guard).
+    # When the last red card was shown (the whole match locks for a moment).
+    last_red_card_at = models.DateTimeField(null=True, blank=True)
+    # Match tracker: live events (goals, cards, substitutions, VAR...) and
+    # statistics from the feed, refreshed about once a minute while in play.
+    live_tracker = models.JSONField(null=True, blank=True)
+    # In-play trading closes for good once the match reaches the closing minute
+    # or extra time, penalties, a suspension or an abandonment (live_guard).
     live_locked_at = models.DateTimeField(null=True, blank=True)
-    # In-play trading suspended by the guard (suspicious price move, bad feed
-    # data, a burst of money on one pick) or by staff, until staff reopen it.
+    # In-play trading suspended by staff, until staff reopen it.
     live_hold_reason = models.CharField(max_length=200, blank=True, default='')
     live_hold_at = models.DateTimeField(null=True, blank=True)
     # When the result poll last asked the provider about this match, so each run

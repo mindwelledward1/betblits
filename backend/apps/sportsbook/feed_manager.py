@@ -57,8 +57,9 @@ def _setting(name: str, default: float) -> float:
 
 def kinds() -> dict[str, Kind]:
     return {
-        'live_odds': Kind('In-play odds', _setting('SPORTSBOOK_LIVE_ODDS_INTERVAL', 10), 0.30),
-        'live_scores': Kind('Live scores', _setting('SPORTSBOOK_LIVE_SCORES_INTERVAL', 20), 0.22),
+        'live_odds': Kind('In-play odds', _setting('SPORTSBOOK_LIVE_ODDS_INTERVAL', 30), 0.30),
+        'live_scores': Kind('Live scores', _setting('SPORTSBOOK_LIVE_SCORES_INTERVAL', 30), 0.17),
+        'live_events': Kind('Live events and statistics', _setting('SPORTSBOOK_LIVE_EVENTS_INTERVAL', 60), 0.08),
         'odds': Kind('Pre-match odds (today, tomorrow)', _setting('API_FOOTBALL_ODDS_INTERVAL', 3600), 0.15),
         'odds_ahead': Kind('Pre-match odds (later days)', _setting('API_FOOTBALL_ODDS_AHEAD_INTERVAL', 6 * 3600), 0.05),
         'import': Kind('Import upcoming fixtures', _setting('API_FOOTBALL_IMPORT_INTERVAL', 3 * 3600), 0.05),
@@ -71,7 +72,7 @@ def kinds() -> dict[str, Kind]:
 # While the live odds feed has priced something this recently, it is keeping
 # scores and clocks current, so the live scores poll only has to catch what it
 # leaves out (full time, matches with no live prices).
-LIVE_SCORES_RELAXED = 60.0
+LIVE_SCORES_RELAXED = 30.0
 LIVE_ODDS_FRESH = timedelta(seconds=60)
 
 _current = contextvars.ContextVar('feed_kind', default='manual')
@@ -308,23 +309,23 @@ def status(*, now=None) -> dict:
 
 # -- what the pacing means for live trading ------------------------------------------
 
-_planned_memo: dict = {'at': 0.0, 'value': None}
+_planned_memo: dict = {}
 
 
-def live_odds_stale_seconds() -> int:
-    """How long a live price may go unrefreshed before the match is suspended:
-    SPORTSBOOK_LIVE_ODDS_STALE, but never less than 2.5 live-odds polls at the
-    interval the manager is currently using (so slower polling on a busy day
-    doesn't suspend matches between two polls)."""
+def _planned(kind: str):
     import time
     from .models import FeedJob
-    base = int(_setting('SPORTSBOOK_LIVE_ODDS_STALE', 60))
-    if time.monotonic() - _planned_memo['at'] > 5:
+    memo = _planned_memo.setdefault(kind, {'at': 0.0, 'value': None})
+    if time.monotonic() - memo['at'] > 5:
         try:
-            _planned_memo['value'] = (FeedJob.objects.filter(kind='live_odds')
-                                      .values_list('planned_interval', flat=True).first())
+            memo['value'] = FeedJob.objects.filter(kind=kind).values_list('planned_interval', flat=True).first()
         except Exception:  # noqa: BLE001 — table missing before migrate
-            _planned_memo['value'] = None
-        _planned_memo['at'] = time.monotonic()
-    planned = _planned_memo['value']
-    return int(max(base, 2.5 * planned)) if planned else base
+            memo['value'] = None
+        memo['at'] = time.monotonic()
+    return memo['value']
+
+
+def live_odds_poll_floor() -> int:
+    """1.5 live-odds polls at the interval the manager is using now (0 if unknown)."""
+    planned = _planned('live_odds')
+    return int(1.5 * planned) if planned else 0

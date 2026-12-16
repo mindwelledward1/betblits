@@ -66,6 +66,8 @@ export interface EventItem {
   /** Every market (detail endpoint). */
   markets?: Market[];
   match_facts?: MatchFacts | null;
+  /** Live events and statistics for the match tracker (match page only). */
+  live_tracker?: import('@/components/match-tracker').LiveTracker | null;
 }
 
 export type QuickCode = 'ou' | 'dc' | 'gg';
