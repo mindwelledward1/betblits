@@ -49,7 +49,27 @@ class FeedManagerTests(TestCase):
         with patch('apps.sportsbook.clients.requests.get') as get:
             with fm.job('import', force=True):
                 self.assertEqual(ApiFootballClient().fetch_fixtures(date='2026-11-17'), [])
-        get.assert_not_called()
+        # Only the free /status page may be asked (to check what's really left).
+        self.assertEqual([c.args[0] for c in get.call_args_list if not c.args[0].endswith('/status')], [])
+
+    def test_a_wrong_zero_is_corrected_from_the_providers_status_page(self):
+        self.set_left(0, limit=7500)
+        status = {'requests_today': 3000, 'requests_limit': 7500}
+        with patch.object(ApiFootballClient, 'fetch_status', return_value=status) as check:
+            fm.before_request('live_scores')                          # let through: 4500 really left
+            fm.before_request('live_scores')
+        self.assertEqual(check.call_count, 1)
+        row = FeedQuotaDay.objects.get(day=fm.provider_day())
+        self.assertEqual((row.limit, row.remaining), (7500, 4500))
+
+    def test_really_used_up_still_holds_and_is_rechecked_at_most_every_5_minutes(self):
+        self.set_left(0, limit=7500)
+        status = {'requests_today': 7500, 'requests_limit': 7500}
+        with patch.object(ApiFootballClient, 'fetch_status', return_value=status) as check:
+            for _ in range(3):
+                with self.assertRaises(fm.QuotaHold):
+                    fm.before_request('live_scores')
+        self.assertEqual(check.call_count, 1)
 
     def test_quiet_day_uses_the_base_interval_and_a_busy_day_stretches_it(self):
         self.set_left(200000, limit=200000)                           # plenty: every base interval

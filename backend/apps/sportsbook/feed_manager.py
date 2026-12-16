@@ -132,10 +132,42 @@ def before_request(kind: Optional[str] = None) -> None:
     spec = kinds().get(kind, kinds()['manual'])
     row = _today()
     left = remaining(row)
+    if left <= 0 or (not spec.critical and left <= reserve(row)):
+        # Before holding anything back, ask the provider what is really left
+        # (its /status page costs no quota). Our own figure can be wrong: the
+        # plan was upgraded, or the count drifted. At most every RECHECK.
+        row = recheck_quota(row) or row
+        left = remaining(row)
     if left <= 0:
         raise QuotaHold('api-football request quota used up for today')
     if not spec.critical and left <= reserve(row):
         raise QuotaHold('api-football quota down to the reserve kept for settling bets')
+
+
+RECHECK = timedelta(minutes=5)
+
+
+def recheck_quota(row=None, *, now=None, force: bool = False):
+    """Refresh today's limit and what's left from api-football's /status page
+    (free: it doesn't count against the quota). Returns the updated row, or None
+    if it was checked too recently or the provider couldn't be asked."""
+    from .models import FeedQuotaDay
+    now = now or timezone.now()
+    row = row or _today(now)
+    if not force and row.remaining_at and now - row.remaining_at < RECHECK:
+        return None
+    # Stamp first, so a failing check isn't retried on every request.
+    FeedQuotaDay.objects.filter(pk=row.pk).update(remaining_at=now)
+    try:
+        from .clients import ApiFootballClient
+        info = ApiFootballClient().fetch_status()
+        current, limit = int(info['requests_today']), int(info['requests_limit'])
+    except Exception:  # noqa: BLE001 — no answer: keep what we had
+        row.refresh_from_db()
+        return None
+    FeedQuotaDay.objects.filter(pk=row.pk).update(limit=limit, remaining=max(limit - current, 0), remaining_at=now)
+    row.refresh_from_db()
+    return row
 
 
 def after_request(response=None, kind: Optional[str] = None) -> None:
