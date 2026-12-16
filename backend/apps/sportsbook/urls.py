@@ -2,7 +2,9 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from .admin_api import AdminEventViewSet, AdminLeagueViewSet, FeedSettingsView, FeedSyncView, FeedTestView
-from .admin_tickets import AdminTicketDetailView, AdminTicketReverseView, AdminTicketsView
+from .admin_tickets import (
+    AdminTicketDetailView, AdminTicketReverseView, AdminTicketsDeleteAllView, AdminTicketsView,
+)
 from .player_tickets import MyTicketsView, PublicTicketView
 from .views import (
     AdminBetViewSet, AdminCashoutSettingsView, AdminLiveTradingSettingsView, AdminUnlockMarketsView, BetSlipViewSet, BetViewSet, BookingCodeCreateView,
@@ -26,6 +28,7 @@ urlpatterns = [
     path('my-tickets/', MyTicketsView.as_view(), name='my-tickets'),
     path('tickets/<str:code>/', PublicTicketView.as_view(), name='ticket-lookup'),
     path('admin/tickets/', AdminTicketsView.as_view(), name='admin-tickets'),
+    path('admin/tickets/delete-all/', AdminTicketsDeleteAllView.as_view(), name='admin-tickets-delete-all'),
     path('admin/tickets/<str:ticket>/', AdminTicketDetailView.as_view(), name='admin-ticket-detail'),
     path('admin/tickets/<str:ticket>/reverse/', AdminTicketReverseView.as_view(), name='admin-ticket-reverse'),
     path('admin/sportsbook/cashout/', AdminCashoutSettingsView.as_view(), name='admin-sb-cashout'),

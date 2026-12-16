@@ -10,6 +10,7 @@ import {
 import {
   STATUS_TONE, TicketDrawer, TicketsTable, potentialOf, returnedOf, statusLabel, useTicketKeys, useTicketList, type Ticket,
 } from '@/components/tickets/tickets';
+import { DeleteAllTickets } from '@/components/tickets/delete-all';
 
 interface Filters { q: string; status: string; kind: string; date_from: string; date_to: string; min_stake: string }
 const EMPTY: Filters = { q: '', status: '', kind: '', date_from: '', date_to: '', min_stake: '' };
@@ -107,6 +108,7 @@ export default function TicketsPage() {
 
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   const s = list.summary;
+  const [deleted, setDeleted] = useState('');
   const counts = s?.by_status ?? {};
   const allCount = Object.values(counts).reduce((a, b) => a + b, 0);
   const statusTabs = [
@@ -137,9 +139,12 @@ export default function TicketsPage() {
             </label>
             <Btn icon={BsArrowClockwise} busy={list.refreshing && !list.loading} onClick={refetch}>Refresh</Btn>
             <Btn icon={BsDownload} disabled={list.rows.length === 0} onClick={exportCsv} title="Exports the tickets loaded below">CSV</Btn>
+            <DeleteAllTickets onDone={(m) => { setDeleted(m); refetch(); }} />
           </>
         )}
       />
+
+      {deleted && <Notice tone="green" onClose={() => setDeleted('')}>{deleted}</Notice>}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Tickets" icon={BsTicketPerforated} loading={!s} value={s?.tickets.toLocaleString() ?? '—'}

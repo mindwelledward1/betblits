@@ -293,3 +293,26 @@ class AdminTicketReverseView(APIView):
         except reversal.ReversalError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(reversal.summary(record), status=status.HTTP_201_CREATED)
+
+
+class AdminTicketsDeleteAllView(APIView):
+    """GET /api/admin/tickets/delete-all/ — how many tickets there are.
+    POST {confirm: 'DELETE ALL TICKETS'} (superuser) — refund every open ticket,
+    then delete every ticket: sports singles and multiples and virtual football."""
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        from . import purge
+        return Response({**purge.counts(), 'confirm_phrase': purge.CONFIRM_PHRASE})
+
+    def post(self, request):
+        from apps.accounts import services as account_services
+        from . import purge
+        if not request.user.is_superuser:
+            return Response({'detail': 'Only a superuser can delete all tickets.'}, status=status.HTTP_403_FORBIDDEN)
+        if str(request.data.get('confirm') or '').strip() != purge.CONFIRM_PHRASE:
+            return Response({'detail': f'Type {purge.CONFIRM_PHRASE} to confirm.'}, status=status.HTTP_400_BAD_REQUEST)
+        result = purge.delete_all_tickets()
+        account_services.audit(None, 'tickets_deleted_all', request, by=request.user.get_username(), **result)
+        logger.warning('All tickets deleted by %s: %s', request.user.get_username(), result)
+        return Response(result)
