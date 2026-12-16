@@ -345,18 +345,6 @@ function IdentitySection() {
               </div>
             </div>
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-sm font-medium">Page loading circle (seconds)</label>
-              <input
-                value={form.page_loader_seconds}
-                onChange={(e) => set('page_loader_seconds', e.target.value.replace(/[^0-9.]/g, ''))}
-                inputMode="decimal"
-                className="w-32 rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-              <p className="text-xs text-muted-foreground">
-                When a player opens another page, a small loading circle shows for at least this long (0 to 5; 0 = only while the page loads). Longer feels slower, especially in live betting.
-              </p>
-            </div>
-            <div className="space-y-1 sm:col-span-2">
               <label className="text-sm font-medium">Support WhatsApp number</label>
               <input
                 value={form.whatsapp_number}

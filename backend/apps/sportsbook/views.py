@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import logging
 
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, IntegerField, OuterRef, Prefetch, Q, Subquery
+from django.db.models.functions import Coalesce
 from rest_framework import mixins, status, viewsets
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.decorators import action
@@ -47,9 +48,13 @@ class EventViewSet(viewsets.ModelViewSet):
         )
         # `id` last so equal kick-off/name rows page deterministically (no repeats/gaps).
         ordering = qs.query.order_by or [*Event._meta.ordering, 'id']
+        # Open markets per match as a subquery: a JOIN + GROUP BY over every market made
+        # the full list (and its page count) take seconds.
+        open_markets = (Market.objects.filter(event=OuterRef('pk'), is_open=True).order_by()
+                        .values('event').annotate(n=Count('id')).values('n'))
         qs = qs.select_related('home_team', 'away_team', 'league').annotate(
-            markets_count=Count('markets', filter=Q(markets__is_open=True), distinct=True),
-        ).order_by(*ordering)  # aggregation drops Meta.ordering, so re-apply it
+            markets_count=Coalesce(Subquery(open_markets, output_field=IntegerField()), 0),
+        ).order_by(*ordering)
         if self.action == 'retrieve':
             qs = qs.prefetch_related(Prefetch(
                 'markets', queryset=services.offered_markets(Market.objects.all()).prefetch_related('outcomes'),

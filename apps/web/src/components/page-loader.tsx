@@ -2,18 +2,17 @@
 
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { useSiteIdentity } from '@/lib/identity-context';
 
-/** A small loading circle from the moment a player opens another page until it
- *  has loaded, shown for at least the admin's "page loading circle" time
- *  (Branding; default 3 s). It never blocks taps, and it gives up after 15 s
- *  if a page never arrives. */
+/** A small loading circle while another page is loading. It only appears if the
+ *  page takes longer than 0.2 s (pages loaded ahead of time open with no circle),
+ *  goes away the moment the page is on screen, never blocks taps, and gives up
+ *  after 15 s if a page never arrives. */
+const SHOW_AFTER_MS = 200;
+
 export function PageLoader() {
-  const identity = useSiteIdentity();
-  const minMs = Math.max(0, Math.min(5, Number(identity.page_loader_seconds ?? 3))) * 1000;
   const pathname = usePathname();
   const [visible, setVisible] = useState(false);
-  const started = useRef(0);
+  const showTimer = useRef<number | undefined>(undefined);
   const target = useRef<string | null>(null);
   const hideTimer = useRef<number | undefined>(undefined);
 
@@ -25,26 +24,26 @@ export function PageLoader() {
       if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
       const url = new URL(a.href, window.location.href);
       if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      started.current = Date.now();
       target.current = url.pathname;
+      window.clearTimeout(showTimer.current);
       window.clearTimeout(hideTimer.current);
-      setVisible(true);
-      hideTimer.current = window.setTimeout(() => setVisible(false), Math.max(minMs, 15000));
+      showTimer.current = window.setTimeout(() => setVisible(true), SHOW_AFTER_MS);
+      hideTimer.current = window.setTimeout(() => setVisible(false), 15000);
     }
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [minMs]);
+  }, []);
 
-  // The new page has rendered: keep the circle until the minimum time has passed.
+  // The new page is on screen: no circle.
   useEffect(() => {
     if (!target.current) return;
     target.current = null;
+    window.clearTimeout(showTimer.current);
     window.clearTimeout(hideTimer.current);
-    const left = Math.max(0, minMs - (Date.now() - started.current));
-    hideTimer.current = window.setTimeout(() => setVisible(false), left);
-  }, [pathname, minMs]);
+    setVisible(false);
+  }, [pathname]);
 
-  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+  useEffect(() => () => { window.clearTimeout(showTimer.current); window.clearTimeout(hideTimer.current); }, []);
 
   if (!visible) return null;
   return (
