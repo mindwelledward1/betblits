@@ -1,5 +1,5 @@
-"""Delete all tickets: open ones are refunded first, every ticket goes,
-balances that were already settled stay as they are."""
+"""Delete all tickets: every ticket goes, open ones included, with no
+refunds; balances stay exactly as they were."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -68,7 +68,7 @@ class DeleteAllTicketsTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.admin)
 
-    def test_counts_then_deletes_everything_and_refunds_open_tickets(self):
+    def test_counts_then_deletes_everything_without_refunds(self):
         info = self.client.get(URL).json()
         self.assertEqual((info['singles'], info['multiples'], info['virtual'], info['open']), (2, 1, 1, 3))
 
@@ -76,11 +76,11 @@ class DeleteAllTicketsTests(TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         body = res.json()
         self.assertEqual(body['deleted'], 4)
-        self.assertEqual(D(body['refunded_amount']), D('19'))
+        self.assertEqual(body['open_deleted'], 3)
         self.assertEqual(Bet.objects.count() + BetSlip.objects.count() + BetLeg.objects.count(), 0)
         self.assertEqual(VirtualTicket.objects.count() + VirtualLeg.objects.count(), 0)
-        # Open stakes back; the earlier win is kept.
-        self.assertEqual(_balance(self.player), D('110'))
+        # No refunds: the balance is exactly what it was.
+        self.assertEqual(_balance(self.player), D('91'))
 
     def test_needs_the_phrase_and_a_superuser(self):
         self.assertEqual(self.client.post(URL, {'confirm': 'yes'}, format='json').status_code, 400)
@@ -90,8 +90,8 @@ class DeleteAllTicketsTests(TestCase):
         self.assertEqual(c.post(URL, {'confirm': 'DELETE ALL TICKETS'}, format='json').status_code, 403)
         self.assertEqual(Bet.objects.count(), 2)
 
-    def test_running_twice_refunds_once(self):
+    def test_running_twice_changes_nothing_more(self):
         self.client.post(URL, {'confirm': 'DELETE ALL TICKETS'}, format='json')
         res = self.client.post(URL, {'confirm': 'DELETE ALL TICKETS'}, format='json')
         self.assertEqual(res.json()['deleted'], 0)
-        self.assertEqual(_balance(self.player), D('110'))
+        self.assertEqual(_balance(self.player), D('91'))

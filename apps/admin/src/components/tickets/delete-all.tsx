@@ -2,14 +2,14 @@
 
 import { useState } from 'react';
 import { BsTrash } from 'react-icons/bs';
-import { Btn, inputClass, money } from '@/components/console/ui';
+import { Btn, inputClass } from '@/components/console/ui';
 import { useAuth } from '@/lib/auth-context';
 import { authedRequest } from '@/lib/use-api';
 
 interface Counts { singles: number; multiples: number; virtual: number; open: number; confirm_phrase: string }
-interface Result { deleted: number; open_refunded: number; refunded_amount: string; free_bets_returned: number }
+interface Result { deleted: number; open_deleted: number }
 
-/** Superuser-only: refund every open ticket, then delete every ticket on the site. */
+/** Superuser-only: delete every ticket on the site, open ones included, with no refunds. */
 export function DeleteAllTickets({ onDone }: { onDone: (message: string) => void }) {
   const { accessToken, user } = useAuth();
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -34,8 +34,7 @@ export function DeleteAllTickets({ onDone }: { onDone: (message: string) => void
     if (!res.data) { setError(res.error || 'Nothing was deleted.'); return; }
     const r = res.data;
     setCounts(null);
-    onDone(`Deleted ${r.deleted.toLocaleString()} tickets. ${r.open_refunded} open tickets were refunded first `
-      + `(${money(r.refunded_amount)} back to wallets, ${r.free_bets_returned} free bets returned).`);
+    onDone(`Deleted ${r.deleted.toLocaleString()} tickets, including ${r.open_deleted.toLocaleString()} open tickets (not refunded).`);
   }
 
   const total = counts ? counts.singles + counts.multiples + counts.virtual : 0;
@@ -54,8 +53,8 @@ export function DeleteAllTickets({ onDone }: { onDone: (message: string) => void
               whether open, won, lost or void. It can’t be undone.
             </p>
             <p className="text-sm">
-              The <b>{counts.open.toLocaleString()}</b> open tickets are refunded first: the stake goes back to the
-              player’s wallet, or the free bet is given back. Balances and wallet history don’t change otherwise.
+              The <b>{counts.open.toLocaleString()}</b> open tickets are deleted too, with <b>no refund</b>: players
+              don’t get those stakes or free bets back. Balances and wallet history stay as they are.
             </p>
             <p className="text-sm">Take a database backup first. To confirm, type <b>{counts.confirm_phrase}</b>:</p>
             <input className={inputClass} value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus

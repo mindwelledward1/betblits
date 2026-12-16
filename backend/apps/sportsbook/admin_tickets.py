@@ -297,8 +297,8 @@ class AdminTicketReverseView(APIView):
 
 class AdminTicketsDeleteAllView(APIView):
     """GET /api/admin/tickets/delete-all/ — how many tickets there are.
-    POST {confirm: 'DELETE ALL TICKETS'} (superuser) — refund every open ticket,
-    then delete every ticket: sports singles and multiples and virtual football."""
+    POST {confirm: 'DELETE ALL TICKETS'} (superuser) — delete every ticket, open
+    ones included, with no refunds: sports singles and multiples and virtual football."""
     permission_classes = [IsAdminUser]
 
     def get(self, request):
