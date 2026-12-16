@@ -7,7 +7,7 @@ import type { IconType } from 'react-icons';
 import { BsController, BsBook,
   BsActivity, BsBroadcast, BsCalendar2Week, BsCashStack, BsChatDots, BsClockHistory, BsGift, BsGrid1X2,
   BsImages, BsList, BsMoonStars, BsPalette, BsPeople, BsPersonBadge, BsBoxArrowRight, BsSun, BsTicketPerforated,
-  BsTrophy, BsXLg, BsDiagram3, BsDatabase, BsCreditCard2Front, BsAirplane, BsPieChart, BsBank, BsShieldExclamation, BsTicket, BsSliders, BsChatSquareText, BsShieldCheck, BsJournalText, BsWhatsapp, BsArrowCounterclockwise, BsStars, BsTools, BsDisplay,
+  BsTrophy, BsXLg, BsDiagram3, BsDatabase, BsCreditCard2Front, BsAirplane, BsPieChart, BsBank, BsShieldExclamation, BsTicket, BsSliders, BsChatSquareText, BsShieldCheck, BsJournalText, BsWhatsapp, BsArrowCounterclockwise, BsStars, BsTools, BsDisplay, BsBell,
 } from 'react-icons/bs';
 import { useAuth } from '@/lib/auth-context';
 import { useSiteIdentity } from '@/lib/identity-context';
@@ -42,6 +42,7 @@ export const NAV: NavSection[] = [
   ] },
   { title: 'Players', items: [
     { href: '/users', label: 'Players', icon: BsPeople, match: ['/users', '/players'] },
+    { href: '/app-notifications', label: 'App notifications', icon: BsBell },
     { href: '/risk', label: 'Fraud & risk', icon: BsShieldExclamation, badge: 'risk' },
   ] },
   { title: 'Money', items: [

@@ -21,3 +21,4 @@ factory-boy>=3.3
 Pillow>=10.4
 # WhatsApp bot secrets are stored encrypted (apps.chatbot.secrets, Fernet).
 cryptography>=43
+pywebpush>=2.0

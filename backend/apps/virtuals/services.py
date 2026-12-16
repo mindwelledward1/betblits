@@ -219,6 +219,13 @@ def settle_ticket(ticket_id: int) -> bool:
         return False
     ticket.settled_at = timezone.now()
     ticket.save(update_fields=['status', 'payout', 'settled_at'])
+    if ticket.status == VirtualTicket.Status.WON:
+        from apps.notifications.models import Notification
+        Notification.objects.create(
+            player_id=ticket.player_id, kind=Notification.Kind.BET_WON,
+            title=f'You won ${ticket.payout:.2f} on virtual football',
+            body=f'Ticket {ticket.code} won and ${ticket.payout:.2f} is in your wallet.',
+        )
     return True
 
 

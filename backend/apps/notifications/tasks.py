@@ -32,3 +32,15 @@ def notify_expiring_promos() -> int:
         )
         count += 1
     return count
+
+
+@shared_task(name='apps.notifications.tasks.push_notification', ignore_result=True)
+def push_notification(notification_id: int) -> int:
+    from . import push
+    return push.push_notification(notification_id)
+
+
+@shared_task(name='apps.notifications.tasks.push_broadcast', ignore_result=True)
+def push_broadcast(title: str, body: str, url: str, sent_by: str) -> int:
+    from . import push
+    return push.broadcast(title=title, body=body, url=url, sent_by=sent_by).delivered

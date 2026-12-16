@@ -4,6 +4,7 @@ import { BannerSlider, type Banner } from '@/components/banner-slider';
 import { Carousel, CarouselItem } from '@/components/carousel';
 import { FeaturedMatchCard } from '@/components/event-row';
 import { HomeCategories, HomeSearch } from '@/components/home-top';
+import { AppBanner } from '@/components/app-banner';
 import { SportsbookBrowser } from '@/components/sportsbook-browser';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { apiGet, apiGetAll } from '@/lib/config';
@@ -42,6 +43,7 @@ export default async function LobbyPage() {
       <div className="-mt-4 sm:mt-0">
         <HomeCategories sports={sports.length ? sports : ['football']} />
       </div>
+      <AppBanner />
       <HomeSearch />
       <BannerSlider banners={banners} />
 
