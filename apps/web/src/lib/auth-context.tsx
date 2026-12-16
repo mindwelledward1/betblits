@@ -27,8 +27,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (username: string, email: string, password: string, acceptTerms: boolean) => Promise<void>;
+  login: (phone: string, password: string) => Promise<void>;
+  register: (fullName: string, phone: string, password: string, acceptTerms: boolean) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -105,18 +105,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(t);
   }, [accessToken]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const tokens = await apiLogin(email, password);
+  const login = useCallback(async (phone: string, password: string) => {
+    const tokens = await apiLogin(phone, password);
     storeTokens(tokens);
     setAccessToken(tokens.access);
     const decoded = decodeToken(tokens.access);
     if (decoded) setUser(userFromDecoded(decoded));
   }, []);
 
-  const register = useCallback(async (username: string, email: string, password: string, acceptTerms: boolean) => {
-    await apiRegister(username, email, password, acceptTerms);
+  const register = useCallback(async (fullName: string, phone: string, password: string, acceptTerms: boolean) => {
+    await apiRegister(fullName, phone, password, acceptTerms);
     try {
-      await login(email, password);
+      await login(phone, password);
     } catch {
       // The account exists now; retrying the signup would only say "already taken".
       throw new AccountCreatedError();

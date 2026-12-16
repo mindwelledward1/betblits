@@ -143,7 +143,7 @@ class DetectorTests(Base):
         password = secrets.token_urlsafe(16)  # generated per run; test-only
         api = APIClient(REMOTE_ADDR='10.0.0.1')
         for i in range(5):
-            res = api.post('/api/auth/register/', {'username': f'ip{i}', 'email': f'ip{i}@example.com',
+            res = api.post('/api/auth/register/', {'full_name': f'Ip Person{i}', 'phone': f'07710000{i:02d}',
                                                    'password': password, 'accept_terms': True},
                            format='json', HTTP_X_FORWARDED_FOR='41.1.1.1')
             self.assertEqual(res.status_code, 201, res.content)

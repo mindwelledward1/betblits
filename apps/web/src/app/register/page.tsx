@@ -11,9 +11,12 @@ import { getReferral, setReferral } from '@/lib/referral';
 import { Spinner } from '@slyk/ui/components/spinner';
 import { useApi } from '@/lib/use-api';
 
-/** Mirrors the backend's normalize_username: lowercase, a-z0-9_ only. */
-function normalizeUsername(raw: string) {
-  return raw.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+/** Zimbabwe mobile (07…, 7…, 263…, +263…) or an international number with + in front. */
+function validPhone(raw: string) {
+  const text = raw.trim();
+  const digits = text.replace(/\D/g, '');
+  if (/^(00263|0263|263|0)?7\d{8}$/.test(digits)) return true;
+  return (text.startsWith('+') || digits.startsWith('00')) && /^\d{8,15}$/.test(digits.replace(/^00/, ''));
 }
 
 /** Rough strength for the meter only; the server enforces the real rules. */
@@ -32,7 +35,7 @@ function passwordStrength(pw: string): { score: number; label: string } {
 
 const STRENGTH_COLOR = ['', 'bg-destructive', 'bg-gold', 'bg-secondary', 'bg-win'];
 
-type Field = 'username' | 'email' | 'password' | 'confirm' | 'terms' | 'agent';
+type Field = 'full_name' | 'phone' | 'password' | 'confirm' | 'terms' | 'agent';
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
@@ -43,8 +46,8 @@ export default function RegisterPage() {
   const { register } = useAuth();
   const router = useRouter();
 
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -68,7 +71,6 @@ export default function RegisterPage() {
     if (ref) setRefOpen(true);
   }, []);
 
-  const normalized = normalizeUsername(username);
   const strength = passwordStrength(password);
 
   function clearError(field: Field) {
@@ -77,8 +79,8 @@ export default function RegisterPage() {
 
   function validate(): Partial<Record<Field, string>> {
     const e: Partial<Record<Field, string>> = {};
-    if (normalized.length < 3) e.username = 'Use at least 3 letters, numbers or underscores.';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.email = 'Enter a valid email address.';
+    if (fullName.trim().split(/\s+/).join(' ').length < 2) e.full_name = 'Enter your full name.';
+    if (!validPhone(phone)) e.phone = 'Enter a valid phone number, e.g. 0771234567.';
     if (password.length < 8) e.password = 'Use at least 8 characters.';
     else if (/^\d+$/.test(password)) e.password = 'Your password can’t be only numbers.';
     if (confirm !== password) e.confirm = 'Passwords do not match.';
@@ -96,14 +98,14 @@ export default function RegisterPage() {
     setLoading(true);
     if (refCode) setReferral(refCode);
     try {
-      await register(username, email.trim(), password, terms);
+      await register(fullName.trim(), phone.trim(), password, terms);
       router.push('/account/profile');
     } catch (err) {
       if (err instanceof AccountCreatedError) {
         setAccountCreated(true);
       } else if (err instanceof RegisterError) {
-        const { username: u, email: em, password: pw, accept_terms: tm, agent_code: ag, ...rest } = err.fields;
-        setErrors({ username: u, email: em, password: pw, terms: tm, agent: ag });
+        const { full_name: fn, phone: ph, password: pw, accept_terms: tm, agent_code: ag, ...rest } = err.fields;
+        setErrors({ full_name: fn, phone: ph, password: pw, terms: tm, agent: ag });
         if (ag) setRefOpen(true);
         setFormError(err.message || Object.values(rest).join(' '));
       } else {
@@ -118,8 +120,8 @@ export default function RegisterPage() {
     return (
       <AuthShell title="Account created" subtitle="You’re in. One more step.">
         <p className="mb-5 text-sm text-muted-foreground">
-          Your account was created, but we couldn’t sign you in automatically. Log in with your email and password.
-          We’ve also sent a link to <b className="text-foreground">{email}</b> to verify your address.
+          Your account was created, but we couldn’t sign you in automatically. Log in with your phone number
+          (<b className="text-foreground">{phone}</b>) and password.
         </p>
         <Link href="/login" className={`${authButtonClass} block text-center`}>Log in</Link>
       </AuthShell>
@@ -137,41 +139,39 @@ export default function RegisterPage() {
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-bold text-muted-foreground" htmlFor="username">Username</label>
+          <label className="text-xs font-bold text-muted-foreground" htmlFor="full_name">Full name</label>
           <input
-            id="username"
-            autoComplete="username"
-            value={username}
-            onChange={(e) => { setUsername(e.target.value); clearError('username'); }}
-            maxLength={30}
+            id="full_name"
+            autoComplete="name"
+            value={fullName}
+            onChange={(e) => { setFullName(e.target.value); clearError('full_name'); }}
+            maxLength={150}
             required
-            aria-invalid={!!errors.username}
-            aria-describedby={describedBy('username', true)}
-            className={inputClass('username')}
+            aria-invalid={!!errors.full_name}
+            aria-describedby={describedBy('full_name')}
+            className={inputClass('full_name')}
           />
-          <FieldError id="username" message={errors.username} />
-          {!errors.username && username && normalized !== username && normalized.length >= 3 && (
-            <p id="username-hint" className="text-xs text-muted-foreground">
-              You’ll appear as <b className="text-foreground">{normalized}</b>
-            </p>
-          )}
+          <FieldError id="full_name" message={errors.full_name} />
         </div>
 
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-bold text-muted-foreground" htmlFor="email">Email</label>
+          <label className="text-xs font-bold text-muted-foreground" htmlFor="phone">Phone number</label>
           <input
-            id="email"
-            type="email"
-            autoComplete="email"
-            inputMode="email"
-            value={email}
-            onChange={(e) => { setEmail(e.target.value); clearError('email'); }}
+            id="phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="0771234567"
+            value={phone}
+            onChange={(e) => { setPhone(e.target.value); clearError('phone'); }}
+            maxLength={20}
             required
-            aria-invalid={!!errors.email}
-            aria-describedby={describedBy('email')}
-            className={inputClass('email')}
+            aria-invalid={!!errors.phone}
+            aria-describedby={describedBy('phone', true)}
+            className={inputClass('phone')}
           />
-          <FieldError id="email" message={errors.email} />
+          <FieldError id="phone" message={errors.phone} />
+          {!errors.phone && <p id="phone-hint" className="text-xs text-muted-foreground">You’ll log in with this number.</p>}
         </div>
 
         <div className="flex flex-col gap-1">

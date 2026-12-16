@@ -1152,7 +1152,7 @@ class LoginTests(_Base):
 
     def test_log_in_with_the_website_details(self):
         self.assertIn('send *LOGIN*', text(self.say('BALANCE')))
-        self.assertIn('username', text(self.say('LOGIN')))
+        self.assertIn('phone number', text(self.say('LOGIN')))
         self.assertIn('password', text(self.say('rudo')))
         out = text(self.say('Pass-word-123'))
         self.assertIn('Logged in as *rudo*', out)
@@ -1168,8 +1168,8 @@ class LoginTests(_Base):
         self.assertIn('Logged in as *rudo*', text(self.say('LOGIN rudo@example.com Pass-word-123')))
 
     def test_wrong_details_and_guessing_limits(self):
-        self.assertIn('Wrong username or password', text(self.say('LOGIN rudo wrong-pass')))
-        self.assertIn('Wrong username or password', text(self.say('LOGIN nobody whatever')))
+        self.assertIn('Wrong phone number or password', text(self.say('LOGIN rudo wrong-pass')))
+        self.assertIn('Wrong phone number or password', text(self.say('LOGIN nobody whatever')))
         for _ in range(3):
             self.say('LOGIN rudo wrong-pass')
         self.assertIn('Too many wrong tries', text(self.say('LOGIN rudo Pass-word-123')))   # even the right one now
@@ -1268,18 +1268,19 @@ class RegisterTests(_Base):
         self.assertIn('agent code', self.chat('REGISTER'))
         self.assertIn('isn’t valid', self.chat('NOPE99'))
         self.assertIn('Agent code accepted', self.chat('agent7'))
-        self.assertIn('taken', self.chat('rudo'))
-        self.assertIn('18 or older', self.chat('Tendai_99'))
+        self.assertIn('18 or older', self.chat('Tendai Moyo'))
         self.assertIn('password', self.chat('YES'))
         self.assertIn('8 to 128', self.chat('short'))
         out = self.chat('My-Secret-pass1')
         self.assertIn('Welcome to', out)
-        p = Player.objects.get(username='tendai_99')
+        p = Player.objects.get(phone='+263779990000')                                       # the WhatsApp number
+        self.assertEqual(p.full_name, 'Tendai Moyo')
         self.assertTrue(Referral.objects.filter(player_id=p.id, affiliate__code='AGENT7').exists())
-        self.assertIsNotNone(authenticate(username='tendai_99', password='My-Secret-pass1'))   # works on the website
+        self.assertIsNotNone(authenticate(username=p.user.username, password='My-Secret-pass1'))   # works on the website
         self.assertEqual(ChatLink.objects.get(address=self.num).player_id, p.id)
         self.assertIn('Wallet', self.chat('BALANCE'))                                        # and logged in here
         self.assertNotIn('My-Secret-pass1', str(ChatSession.objects.get(address=self.num).state))
+        self.assertIn('already has an account', self.chat('LOGOUT') and self.chat('REGISTER'))
 
     def test_no_agent_code_no_account(self):
         self.chat('REGISTER')
@@ -1288,7 +1289,7 @@ class RegisterTests(_Base):
         self.assertFalse(Player.objects.filter(username='skip').exists())
 
     def test_the_website_also_needs_a_valid_agent_code(self):
-        body = {'username': 'webby', 'email': 'w@example.com', 'password': 'Pass-word-123', 'accept_terms': True}
+        body = {'full_name': 'Webby Web', 'phone': '0774440001', 'password': 'Pass-word-123', 'accept_terms': True}
         self.assertEqual(APIClient().get('/api/auth/register/').json(), {'agent_code_required': True})
         res = APIClient().post('/api/auth/register/', body, format='json')
         self.assertEqual(res.status_code, 400)
@@ -1752,4 +1753,4 @@ class WhatsAppGuardTests(_Base):
         self.assertIn('gamble responsibly', text(self.say('AGE YES')))
         self.assertIn('Dynamos', text(self.say(match)))
         other = '263779999999'
-        self.assertIn('username', text(self.say('LOGIN', number=other)))  # logging in is never blocked
+        self.assertIn('phone number', text(self.say('LOGIN', number=other)))  # logging in is never blocked

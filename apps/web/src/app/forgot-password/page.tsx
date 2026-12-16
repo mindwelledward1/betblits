@@ -1,65 +1,33 @@
 'use client';
 
-import { useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@slyk/ui/components/card';
-import { Button } from '@slyk/ui/components/button';
-import { Input } from '@slyk/ui/components/input';
-import { config } from '@/lib/config';
-import { Spinner } from '@slyk/ui/components/spinner';
+import Link from 'next/link';
+import { FaWhatsapp } from 'react-icons/fa';
+import { AuthShell, authButtonClass } from '@/components/auth-shell';
+import { useSiteIdentity } from '@/lib/identity-context';
 
-export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    try {
-      await fetch(`${config.apiUrl}/auth/password-reset/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-    } finally {
-      setLoading(false);
-      setSubmitted(true);
-    }
-  };
-
+/** Forgot phone number or password: support checks who you are and resets them. */
+export default function ForgotDetailsPage() {
+  const { site_name: site, whatsapp_number: whatsapp } = useSiteIdentity();
   return (
-    <div className="flex min-h-[60vh] items-center justify-center p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Forgot password</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {submitted ? (
-            <p className="text-muted-foreground">
-              If that email exists in our system, a password reset link has been sent. Please check your inbox.
-            </p>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1">
-                <label htmlFor="email" className="text-sm font-medium">
-                  Email address
-                </label>
-                <Input
-                  id="email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                />
-              </div>
-              <Button type="submit" disabled={loading} className="w-full">
-                {loading ? <span className="inline-flex items-center justify-center gap-2"><Spinner size={14} />Sending…</span> : 'Send reset link'}
-              </Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <AuthShell title="Forgot your details?" subtitle="Our support team will reset them for you.">
+      <div className="flex flex-col gap-4 text-sm text-muted-foreground">
+        <p>
+          Contact support with the <b className="text-foreground">full name</b> and{' '}
+          <b className="text-foreground">phone number</b> on your account. Once we’ve checked it’s you, we’ll set a new
+          password and tell you, so you can log in again.
+        </p>
+        {whatsapp && (
+          <a
+            href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(`Hi ${site} support, I forgot my login details.`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${authButtonClass} inline-flex items-center justify-center gap-2 bg-[#25D366] text-white`}
+          >
+            <FaWhatsapp size={18} /> Message support on WhatsApp
+          </a>
+        )}
+        <Link href="/login" className="text-center font-bold text-secondary hover:underline">Back to log in</Link>
+      </div>
+    </AuthShell>
   );
 }

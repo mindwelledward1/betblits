@@ -6,6 +6,7 @@ import { AppShell } from '@/components/app-shell';
 import { AgeGate } from '@/components/age-gate';
 import { ServiceWorkerRegistration } from '@/components/service-worker-registration';
 import { RoutePrefetcher } from '@/components/route-prefetcher';
+import { CompleteDetailsGate } from '@/components/complete-details-gate';
 import { fetchSiteThemeCss } from '@/lib/site-theme';
 import { fetchSiteIdentity } from '@/lib/site-identity';
 import { IdentityProvider } from '@/lib/identity-context';
@@ -97,6 +98,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <AgeGate />
             <Providers>
               <RoutePrefetcher />
+              <CompleteDetailsGate />
               <AppShell>{children}</AppShell>
             </Providers>
           </MaintenanceGate>

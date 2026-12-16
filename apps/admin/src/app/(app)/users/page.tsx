@@ -11,7 +11,7 @@ import { BulkBar, BulkSummary, type BulkResult } from '@/components/players/bulk
 import { useApi } from '@/lib/use-api';
 
 interface Player {
-  id: number; username: string; email: string; full_name?: string; kyc_status: string;
+  id: number; username: string; email: string; phone?: string | null; full_name?: string; kyc_status: string;
   balance: string; currency: string; created_at: string; is_suspended: boolean;
   wallets?: { deposit: string; bonus: string; winnings: string };
 }
@@ -24,7 +24,7 @@ const KYC_TONE: Record<string, 'green' | 'gold' | 'red' | 'slate'> = {
 const select = 'h-10 rounded-xl border border-border bg-background px-3 text-sm';
 const checkbox = 'h-4 w-4 cursor-pointer rounded border-border accent-[var(--color-secondary)]';
 
-/** Every registered player, highest balance first (or newest first): search by username, email, name or #id. */
+/** Every registered player, highest balance first (or newest first): search by phone, username, name or #id. */
 export default function PlayersPage() {
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
@@ -89,7 +89,7 @@ export default function PlayersPage() {
       <form onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); setPage(1); }} className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[260px] flex-1">
           <BsSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={14} />
-          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username, email, name or #id" className="pl-9" aria-label="Search players" />
+          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search phone, username, name or #id" className="pl-9" aria-label="Search players" />
         </div>
         <select value={kyc} onChange={(e) => { setKyc(e.target.value); setPage(1); }} aria-label="KYC" className={select}>
           <option value="">Any KYC</option><option value="verified">Verified</option><option value="pending">Pending review</option>
@@ -130,7 +130,7 @@ export default function PlayersPage() {
         )}
         {loading && !data ? <div className="h-48 animate-pulse bg-muted/40" /> : players.length === 0 ? (
           <EmptyState icon={FaUsers} title={search || kyc || status ? 'No players match' : 'No players yet'}>
-            {search ? 'Try part of the username or email, or #id.' : 'Players appear here as they register.'}
+            {search ? 'Try part of the phone number or username, or #id.' : 'Players appear here as they register.'}
           </EmptyState>
         ) : (
           <div className={cx('overflow-x-auto', loading && 'opacity-60')}>
@@ -153,7 +153,7 @@ export default function PlayersPage() {
                     <td className={cx(tdClass, 'font-mono text-xs text-muted-foreground')}>{p.id}</td>
                     <td className={tdClass}>
                       <Link href={`/players/${p.id}`} className="font-semibold hover:underline">{p.username}</Link>
-                      <p className="text-xs text-muted-foreground">{p.email}{p.full_name ? ` · ${p.full_name}` : ''}</p>
+                      <p className="text-xs text-muted-foreground">{p.phone || 'No phone yet'}{p.full_name ? ` · ${p.full_name}` : ''}</p>
                     </td>
                     <td className={tdClass}><Badge tone={KYC_TONE[p.kyc_status] ?? 'slate'}>{p.kyc_status || 'none'}</Badge></td>
                     <td className={tdClass}>

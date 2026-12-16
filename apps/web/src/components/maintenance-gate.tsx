@@ -5,6 +5,7 @@ import { FaClock, FaTools, FaWhatsapp } from 'react-icons/fa';
 import { Wordmark } from '@/components/logo';
 import { useSiteIdentity } from '@/lib/identity-context';
 import { fetchMaintenance, type MaintenanceStatus } from '@/lib/maintenance';
+import { decodeToken, getStoredTokens } from '@/lib/auth';
 
 const POLL_MS = 30_000;
 
@@ -36,6 +37,13 @@ export function MaintenanceGate({ initial, children }: { initial: MaintenanceSta
   // Server clock minus this device's clock, so the countdown is right even if the phone's clock is off.
   const [skew, setSkew] = useState(0);
   const [now, setNow] = useState<number | null>(null);
+  // Staff opening a player's account from the admin portal (and the page that
+  // signs them in) see the site as normal, so they can help players during maintenance.
+  const [staffView, setStaffView] = useState(false);
+  useEffect(() => {
+    const stored = getStoredTokens();
+    setStaffView(window.location.pathname === '/impersonate' || !!(stored && decodeToken(stored.access)?.imp));
+  }, []);
 
   const check = useCallback(async () => {
     const next = await fetchMaintenance({ cache: 'no-store' });
@@ -62,7 +70,7 @@ export function MaintenanceGate({ initial, children }: { initial: MaintenanceSta
   const passed = serverNow !== null && boundaryMs !== null && serverNow >= boundaryMs;
   useEffect(() => { if (passed) void check(); }, [passed, check]);
 
-  if (status.active) return <MaintenanceScreen status={status} serverNow={serverNow} />;
+  if (status.active && !staffView) return <MaintenanceScreen status={status} serverNow={serverNow} />;
   return (
     <>
       {status.scheduled && status.starts_at && (

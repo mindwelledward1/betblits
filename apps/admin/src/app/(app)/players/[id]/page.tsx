@@ -15,6 +15,7 @@ import { KIND_FILTERS, kindLabel, kindTone, WALLET_LABEL, WALLETS, type WalletId
 import { Pager } from '@/components/console/ui';
 import { DepositRefund } from '@/components/deposit-refund';
 import { PlayerRisk } from '@/components/risk/player-risk';
+import { LoginDetails } from '@/components/players/login-details';
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -22,6 +23,7 @@ interface Player {
   id: number;
   username: string;
   email: string;
+  phone?: string | null;
   /** Legal name from KYC (blank until the player submits a document). */
   full_name?: string;
   kyc_status: string;
@@ -143,7 +145,7 @@ export default function PlayerDetailPage({ params }: PageProps) {
         <div>
           <h1 className="text-2xl font-bold">{player.full_name || player.username}</h1>
           <p className="text-sm text-muted-foreground">
-            {player.full_name ? `@${player.username} · ` : ''}{player.email}
+            {player.full_name ? `@${player.username} · ` : ''}{player.phone || 'No phone number yet'}
           </p>
         </div>
         {player.is_suspended ? <Badge variant="destructive">Suspended</Badge> : <Badge variant="success">Active</Badge>}
@@ -264,6 +266,8 @@ export default function PlayerDetailPage({ params }: PageProps) {
           </form>
         </CardContent>
       </Card>
+
+      <LoginDetails playerId={player.id} username={player.username} fullName={player.full_name} phone={player.phone} onSaved={refetch} />
 
       <PlayerRisk playerId={player.id} onChanged={refetch} />
 

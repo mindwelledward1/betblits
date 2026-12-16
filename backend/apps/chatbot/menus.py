@@ -83,7 +83,7 @@ ITEMS = {
         ('WEBSITE', '🌐 Website', 'Open the website'),
     )),
     'ACCOUNT': ('👤 My account', (
-        ('LOGIN', '🔓 Log in', 'Your website username and password'),
+        ('LOGIN', '🔓 Log in', 'Your website phone number and password'),
         ('REGISTER', '📝 Register', 'New here? Create an account'),
         ('ACCOUNT', '👤 My details', 'Details and verification'),
         ('NOTIFICATIONS', '🔔 Notifications', 'Your latest messages'),
@@ -110,7 +110,7 @@ class MenuMixin:
         site = engine._site()
         head = f'👋 *Welcome to {site}*\nBet on football from WhatsApp.'
         if not self.link and not self.logged_in:
-            head += ('\n\n🔒 Log in with your website username and password: send *LOGIN*. '
+            head += ('\n\n🔒 Log in with your website phone number and password: send *LOGIN*. '
                      'New here? Send *REGISTER*.')
         elif self.logged_in:
             head += f'\n\n👤 Logged in · you are logged out after {self.cfg.session_minutes} minutes without a message.'
@@ -477,7 +477,7 @@ class MenuMixin:
     def aviator(self) -> list[dict]:
         from . import engine
         return [engine._reply(f'✈️ *Aviator* is played on the {_site_name()} website, where you can watch the plane '
-                              f'and cash out live:\n{site_url("/aviator")}\n\nLog in with the same username and password '
+                              f'and cash out live:\n{site_url("/aviator")}\n\nLog in with the same phone number and password '
                               'you use here.', ['CRASHES', '📈 Latest results'], 'MENU')]
 
     def crashes(self) -> list[dict]:

@@ -23,12 +23,18 @@ class PlayerSerializer(serializers.ModelSerializer):
     class Meta:
         model = Player
         fields = [
-            'id', 'username', 'email', 'full_name', 'kyc_status', 'balance', 'currency', 'wallets',
+            'id', 'username', 'email', 'phone', 'full_name', 'needs_details', 'kyc_status', 'balance', 'currency', 'wallets',
             'created_at', 'avatar_url', 'loyalty_tier',
             'is_suspended', 'suspended_reason', 'suspended_at',
         ]
         # The legal name comes from KYC, not from profile edits.
-        read_only_fields = ['full_name']
+        read_only_fields = ['full_name', 'phone']
+
+    # Accounts from before phone login: the site asks for the missing details.
+    needs_details = serializers.SerializerMethodField()
+
+    def get_needs_details(self, obj: Player) -> bool:
+        return not obj.phone or not (obj.full_name or '').strip()
 
     # Lists annotate the wallet in the same query (wallet_balance/wallet_currency);
     # otherwise it's looked up.
@@ -49,23 +55,30 @@ class PlayerSerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.Serializer):
-    """Field-level errors so the signup form can show each one under its input."""
-    username = serializers.CharField(max_length=30)
-    email = serializers.EmailField(max_length=254)
+    """Sign-up with full name, phone number and password. Field-level errors so
+    the form can show each one under its input."""
+    full_name = serializers.CharField(max_length=150)
+    phone = serializers.CharField(max_length=30)
     password = serializers.CharField(min_length=8, max_length=128, write_only=True, trim_whitespace=False)
     # Wallets are single-currency (USD) for now; anything else is rejected.
     currency = serializers.ChoiceField(choices=['USD'], default='USD')
     # The 18+ / terms attestation: required and must be true (it does not verify age).
     accept_terms = serializers.BooleanField(required=True)
 
-    def validate_username(self, value: str) -> str:
-        normalized = utils.normalize_username(value)
-        if len(normalized) < 3:
-            raise serializers.ValidationError('Use at least 3 letters, numbers or underscores.')
+    def validate_full_name(self, value: str) -> str:
+        value = ' '.join(value.split())
+        if len(value) < 2:
+            raise serializers.ValidationError('Enter your full name.')
         return value
 
-    def validate_email(self, value: str) -> str:
-        return value.strip().lower()
+    def validate_phone(self, value: str) -> str:
+        try:
+            phone = utils.normalize_phone(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
+        if Player.objects.filter(phone=phone).exists():
+            raise serializers.ValidationError('An account with this phone number already exists. Log in instead.')
+        return phone
 
     def validate_accept_terms(self, value: bool) -> bool:
         if value is not True:
@@ -73,18 +86,8 @@ class RegisterSerializer(serializers.Serializer):
         return value
 
     def validate(self, attrs):
-        user_model = get_user_model()
-        username = utils.normalize_username(attrs['username'])
-        # One message for either clash, so signup can't be used to probe which
-        # usernames or emails have accounts.
-        if (
-            user_model.objects.filter(username__iexact=username).exists()
-            or user_model.objects.filter(email__iexact=attrs['email']).exists()
-        ):
-            raise serializers.ValidationError('An account with this username or email already exists.')
-        candidate = user_model(username=username, email=attrs['email'])
         try:
-            validate_password(attrs['password'], user=candidate)
+            validate_password(attrs['password'], user=get_user_model()(username=attrs['phone']))
         except DjangoValidationError as exc:
             raise serializers.ValidationError({'password': list(exc.messages)})
         return attrs
@@ -142,6 +145,34 @@ class AuditLogSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+def resolve_login(given: str) -> str:
+    """The Django username to check the password against, for what was typed in
+    the login form's phone field. Unknown input is returned as typed (and fails)."""
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    given = (given or '').strip()
+    if not given:
+        return given
+    if utils.looks_like_phone(given):
+        try:
+            phone = utils.normalize_phone(given)
+        except ValueError:
+            phone = ''
+        if phone:
+            name = Player.objects.filter(phone=phone, user__isnull=False).values_list('user__username', flat=True).first()
+            if name:
+                return name
+    lookup = {'email__iexact': given} if '@' in given else {'username__iexact': given}
+    users = list(User.objects.filter(**lookup).select_related('player')[:2])
+    if len(users) != 1:
+        return given
+    user = users[0]
+    player = getattr(user, 'player', None)
+    if user.is_staff or player is None or not player.phone:
+        return user.username
+    return '\x00no-username-login'   # this player has a phone: they must use it
+
+
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
     def get_token(cls, user):
@@ -155,16 +186,10 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs):
-        # The login form takes "username or email": resolve an email (or a
-        # differently-cased username) to the account's actual username.
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        given = (attrs.get(self.username_field) or '').strip()
-        if given and not User.objects.filter(**{self.username_field: given}).exists():
-            lookup = {'email__iexact': given} if '@' in given else {f'{self.username_field}__iexact': given}
-            match = User.objects.filter(**lookup).values_list(self.username_field, flat=True)[:2]
-            if len(match) == 1:
-                attrs[self.username_field] = match[0]
+        # Players log in with their phone number. Staff, and players who signed up
+        # before phone login and haven't added a number yet, can still use their
+        # username (or email) until they do.
+        attrs[self.username_field] = resolve_login(attrs.get(self.username_field) or '')
         data = super().validate(attrs)
         player = getattr(self.user, 'player', None)
         if player is not None and player.is_suspended and not self.user.is_staff:

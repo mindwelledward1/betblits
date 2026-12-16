@@ -42,16 +42,19 @@ def check_agent_code(code: str):
 
 
 @transaction.atomic
-def sign_up(*, username: str, email: str, password: str, agent_code: str = '', campaign: str = '',
-            request=None, source: str = 'web'):
+def sign_up(*, password: str, username: str = '', email: str = '', phone: str = '', full_name: str = '',
+            agent_code: str = '', campaign: str = '', request=None, source: str = 'web'):
     """Create the player (and their referral to the agent). Raises SignupError."""
     agent = check_agent_code(agent_code)
     try:
-        player = services.register_player(username=username, email=email or '', password=password)
+        player = services.register_player(username=username, email=email or '', password=password,
+                                          phone=phone, full_name=full_name)
     except IntegrityError as exc:
-        raise SignupError('username or email already registered') from exc
+        raise SignupError('An account with these details already exists. Log in instead.',
+                          'phone' if phone else 'detail') from exc
     except ValueError as exc:
-        raise SignupError(str(exc)) from exc
+        msg = str(exc)
+        raise SignupError(msg, 'phone' if 'phone' in msg.lower() else 'detail') from exc
     if agent is not None:
         from apps.affiliates import services as affiliates
         if affiliates.attach_referral(player_id=player.id, code=agent.code, campaign=campaign) is None and agent_code_required():

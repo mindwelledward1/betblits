@@ -31,97 +31,78 @@ def _make_player(username='testplayer', email='test@example.com', password='Pass
 
 
 class RegisterTests(TestCase):
+    """Sign-up is full name, phone number and password."""
+
     def setUp(self):
         cache.clear()  # signup is rate limited per IP; start each test with a clean slate
         self.client = APIClient()
 
+    def _register(self, **extra):
+        body = {'full_name': 'Tendai Moyo', 'phone': '0771234567', 'password': 'Str0ngPass!', 'accept_terms': True}
+        return self.client.post('/api/auth/register/', {**body, **extra}, format='json')
+
     def test_register_creates_player_and_wallet(self):
-        resp = self.client.post('/api/auth/register/', {
-            'username': 'newuser', 'email': 'newuser@example.com', 'password': 'Str0ngPass!',
-            'accept_terms': True,
-        }, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(Player.objects.filter(username='newuser').exists())
-        bal = wallet_services.get_balance(Player.objects.get(username='newuser').id)
-        self.assertEqual(bal, Decimal('0.00'))
+        resp = self._register()
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.content)
+        player = Player.objects.get(phone='+263771234567')
+        self.assertEqual(player.full_name, 'Tendai Moyo')
+        self.assertEqual(player.email, '')
+        self.assertTrue(player.username.startswith('tendai'))
+        self.assertFalse(resp.data['needs_details'])
+        self.assertEqual(wallet_services.get_balance(player.id), Decimal('0.00'))
 
-    def test_register_duplicate_username_fails(self):
-        _make_player(username='dupuser', email='dup@example.com')
-        resp = self.client.post('/api/auth/register/', {
-            'username': 'dupuser', 'email': 'other@example.com', 'password': 'Str0ngPass!', 'accept_terms': True,
-        }, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
-
-    def test_register_duplicate_email_fails(self):
-        _make_player(username='emailuser', email='same@example.com')
-        resp = self.client.post('/api/auth/register/', {
-            'username': 'emailuser2', 'email': 'same@example.com', 'password': 'Str0ngPass!', 'accept_terms': True,
-        }, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
-
-
-    def test_register_email_is_case_insensitive(self):
-        _make_player(username='caseuser', email='case@example.com')
-        resp = self.client.post('/api/auth/register/', {
-            'username': 'caseuser2', 'email': 'CASE@Example.com', 'password': 'Str0ngPass!', 'accept_terms': True,
-        }, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
-
-    def test_register_conflicts_do_not_reveal_which_field(self):
-        _make_player(username='takenuser', email='taken@example.com')
-        by_name = self.client.post('/api/auth/register/', {
-            'username': 'TakenUser', 'email': 'fresh@example.com', 'password': 'Str0ngPass!', 'accept_terms': True,
-        }, format='json')
-        by_email = self.client.post('/api/auth/register/', {
-            'username': 'freshuser', 'email': 'taken@example.com', 'password': 'Str0ngPass!', 'accept_terms': True,
-        }, format='json')
-        self.assertEqual(by_name.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(by_name.data, by_email.data)
-        self.assertEqual(set(by_name.data), {'non_field_errors'})
+    def test_same_phone_in_any_form_is_refused(self):
+        self.assertEqual(self._register().status_code, 201)
+        for phone in ('+263 77 123 4567', '263771234567', '771234567'):
+            resp = self._register(phone=phone, full_name='Someone Else')
+            self.assertEqual(resp.status_code, 400)
+            self.assertIn('phone', resp.data)
+        self.assertEqual(Player.objects.filter(phone='+263771234567').count(), 1)
 
     def test_register_requires_terms_acceptance(self):
-        base = {'username': 'termsuser', 'email': 'terms@example.com', 'password': 'Str0ngPass!'}
-        for extra in ({}, {'accept_terms': False}):
-            resp = self.client.post('/api/auth/register/', {**base, **extra}, format='json')
+        for extra in ({'accept_terms': None}, {'accept_terms': False}):
+            body = {'full_name': 'Terms Person', 'phone': '0772000000', 'password': 'Str0ngPass!', **extra}
+            body = {k: v for k, v in body.items() if v is not None}
+            resp = self.client.post('/api/auth/register/', body, format='json')
             self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
             self.assertIn('accept_terms', resp.data)
-        self.assertFalse(Player.objects.filter(username='termsuser').exists())
+        self.assertFalse(Player.objects.filter(phone='+263772000000').exists())
 
     def test_register_reports_field_errors(self):
-        resp = self.client.post('/api/auth/register/', {
-            'username': '!!', 'email': 'f@example.com', 'password': '12345678', 'currency': 'ZZZ', 'accept_terms': True,
-        }, format='json')
+        resp = self._register(full_name=' ', phone='12', currency='ZZZ')
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(set(resp.data), {'username', 'currency'})
-        resp = self.client.post('/api/auth/register/', {
-            'username': 'fielduser', 'email': 'f@example.com', 'password': '12345678', 'accept_terms': True,
-        }, format='json')
+        self.assertEqual(set(resp.data), {'full_name', 'phone', 'currency'})
+        resp = self._register(password='12345678')
         self.assertIn('password', resp.data)
 
     def test_register_with_unknown_referral_still_succeeds(self):
-        resp = self.client.post('/api/auth/register/', {
-            'username': 'refuser', 'email': 'ref@example.com', 'password': 'Str0ngPass!', 'ref': 'NOSUCHCODE',
-            'accept_terms': True,
-        }, format='json')
+        resp = self._register(ref='NOSUCHCODE')
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(resp.data['username'], 'refuser')
+
 
 class LoginLogoutTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.player = _make_player()
+        account_services.update_login_details(self.player, phone='0771112222', full_name='Test Player')
 
-    def test_login_returns_tokens(self):
-        resp = self.client.post('/api/auth/login/', {
-            'username': 'testplayer', 'password': 'Passw0rd!',
-        }, format='json')
-        self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertIn('access', resp.data)
-        self.assertIn('refresh', resp.data)
+    def test_login_with_phone_in_any_form(self):
+        for phone in ('0771112222', '+263771112222', '263 77 111 2222'):
+            resp = self.client.post('/api/auth/login/', {'username': phone, 'password': 'Passw0rd!'}, format='json')
+            self.assertEqual(resp.status_code, status.HTTP_200_OK, phone)
+            self.assertIn('access', resp.data)
+            self.assertIn('refresh', resp.data)
+        wrong = self.client.post('/api/auth/login/', {'username': '0771112222', 'password': 'nope'}, format='json')
+        self.assertEqual(wrong.status_code, 401)
+
+    def test_username_and_email_no_longer_work_once_a_phone_is_set(self):
+        for given in ('testplayer', 'test@example.com'):
+            resp = self.client.post('/api/auth/login/', {'username': given, 'password': 'Passw0rd!'}, format='json')
+            self.assertEqual(resp.status_code, 401, given)
 
     def test_logout_blacklists_token(self):
         login = self.client.post('/api/auth/login/', {
-            'username': 'testplayer', 'password': 'Passw0rd!',
+            'username': '0771112222', 'password': 'Passw0rd!',
         }, format='json')
         access = login.data['access']
         refresh = login.data['refresh']
@@ -133,6 +114,82 @@ class LoginLogoutTests(TestCase):
         # Using the same refresh token again should fail (blacklisted).
         resp2 = self.client.post('/api/auth/refresh/', {'refresh': refresh}, format='json')
         self.assertNotEqual(resp2.status_code, status.HTTP_200_OK)
+
+
+class OldAccountDetailsTests(TestCase):
+    """Accounts from before phone login: log in the old way once, then add the details."""
+
+    def setUp(self):
+        cache.clear()
+        self.player = _make_player(username='oldtimer', email='old@example.com')
+        self.client = APIClient()
+
+    def test_old_player_logs_in_with_username_then_adds_details(self):
+        login = self.client.post('/api/auth/login/', {'username': 'oldtimer', 'password': 'Passw0rd!'}, format='json')
+        self.assertEqual(login.status_code, 200)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+        self.assertTrue(self.client.get('/api/players/me/').data['needs_details'])
+
+        bad = self.client.post('/api/players/me/details/', {'full_name': 'Old Timer', 'phone': '12', 'password': 'NewPass123!'},
+                               format='json')
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('phone', bad.data)
+        ok = self.client.post('/api/players/me/details/', {'full_name': 'Old Timer', 'phone': '0779998888',
+                                                           'password': 'NewPass123!'}, format='json')
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertFalse(ok.data['needs_details'])
+
+        fresh = APIClient()
+        self.assertEqual(fresh.post('/api/auth/login/', {'username': '0779998888', 'password': 'NewPass123!'},
+                                    format='json').status_code, 200)
+        self.assertEqual(fresh.post('/api/auth/login/', {'username': 'oldtimer', 'password': 'NewPass123!'},
+                                    format='json').status_code, 401)
+
+    def test_phone_already_used_by_someone_else(self):
+        other = _make_player(username='other1', email='o1@example.com')
+        account_services.update_login_details(other, phone='0775550000')
+        self.client.force_authenticate(self.player.user)
+        res = self.client.post('/api/players/me/details/', {'full_name': 'Old Timer', 'phone': '+263775550000',
+                                                            'password': 'NewPass123!'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('phone', res.data)
+
+
+class AdminLoginDetailsTests(TestCase):
+    def setUp(self):
+        self.player = _make_player(username='forgetful', email='f@example.com')
+        self.staff = User.objects.create_user('support1', 's@example.com', 'x', is_staff=True)
+        self.admin = APIClient()
+        self.admin.force_authenticate(self.staff)
+
+    def test_staff_change_username_phone_name_and_password(self):
+        url = f'/api/players/{self.player.id}/login-details/'
+        res = self.admin.post(url, {'username': 'Remembered', 'full_name': 'Rudo Banda', 'phone': '0713334444',
+                                    'password': 'Fresh-pass-99'}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.player.refresh_from_db()
+        self.assertEqual((self.player.username, self.player.full_name, self.player.phone),
+                         ('remembered', 'Rudo Banda', '+263713334444'))
+        self.assertEqual(self.player.user.username, 'remembered')
+        login = APIClient().post('/api/auth/login/', {'username': '0713334444', 'password': 'Fresh-pass-99'}, format='json')
+        self.assertEqual(login.status_code, 200)
+
+    def test_only_sent_fields_change_and_bad_input_is_refused(self):
+        url = f'/api/players/{self.player.id}/login-details/'
+        self.assertEqual(self.admin.post(url, {}, format='json').status_code, 400)
+        self.assertEqual(self.admin.post(url, {'password': 'short'}, format='json').status_code, 400)
+        res = self.admin.post(url, {'password': 'Another-pass-1'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.player.refresh_from_db()
+        self.assertEqual(self.player.username, 'forgetful')
+        self.assertTrue(self.player.user.check_password('Another-pass-1'))
+
+    def test_players_cannot_use_it(self):
+        other = _make_player(username='nosy', email='n@example.com')
+        c = APIClient()
+        c.force_authenticate(other.user)
+        res = c.post(f'/api/players/{self.player.id}/login-details/', {'password': 'Hijack-pass-1'}, format='json')
+        self.assertIn(res.status_code, (403, 404))
 
 
 class PlayerMeTests(TestCase):
@@ -172,21 +229,21 @@ class ResponsibleGamblingTests(TestCase):
 
 
 class LoginIdentifierTests(TestCase):
-    """The login form accepts "username or email" (sign-up logs in with the email)."""
+    """Staff (and old players with no phone yet) still log in with username or email."""
 
-    def test_login_with_email_or_any_case_username(self):
-        from rest_framework.test import APIClient
+    def test_staff_login_with_email_or_any_case_username(self):
         import secrets
-        from apps.accounts import services as account_services
         password = secrets.token_urlsafe(16)  # generated per run; test-only
-        account_services.register_player(username='Mixed_Case', email='mc@example.com', password=password)
+        player = account_services.register_player(username='Mixed_Case', email='mc@example.com', password=password)
+        player.user.is_staff = True
+        player.user.save()
+        account_services.update_login_details(player, phone='0770001111')
         client = APIClient()
-        for identifier in ('mixed_case', 'MIXED_CASE', 'mc@example.com', 'MC@Example.com'):
+        for identifier in ('mixed_case', 'MIXED_CASE', 'mc@example.com', 'MC@Example.com', '0770001111'):
             res = client.post('/api/auth/login/', {'username': identifier, 'password': password}, format='json')
             self.assertEqual(res.status_code, 200, identifier)
         res = client.post('/api/auth/login/', {'username': 'mc@example.com', 'password': 'wrong'}, format='json')
         self.assertEqual(res.status_code, 401)
-
 
 
 class AdminPlayerListTests(TestCase):
@@ -262,11 +319,11 @@ class ClientIpTests(TestCase):
 
         password = secrets.token_urlsafe(16)
         client = APIClient(REMOTE_ADDR='172.18.0.5')
-        for name in ('alt_one', 'alt_two'):
-            res = client.post('/api/auth/register/', {'username': name, 'email': f'{name}@example.com', 'password': password, 'accept_terms': True},
+        for name, phone in (('Alt One', '0771000001'), ('Alt Two', '0771000002')):
+            res = client.post('/api/auth/register/', {'full_name': name, 'phone': phone, 'password': password, 'accept_terms': True},
                               format='json', HTTP_X_FORWARDED_FOR='41.60.1.2')
             self.assertEqual(res.status_code, 201, res.content)
-        res = client.post('/api/auth/login/', {'username': 'alt_one', 'password': password},
+        res = client.post('/api/auth/login/', {'username': '0771000001', 'password': password},
                           format='json', HTTP_X_FORWARDED_FOR='41.60.1.2')
         self.assertEqual(res.status_code, 200)
 

@@ -206,9 +206,11 @@ def password_login(address: str, given: str, password: str):
     k_num, k_user = f'chatbot:pw-fail:{address}', f'chatbot:pw-fail-user:{who}'
     if cache.get(k_num, 0) >= PW_FAILS_PER_NUMBER or cache.get(k_user, 0) >= PW_FAILS_PER_USERNAME:
         raise ChatError('Too many wrong tries. Wait 15 minutes and try again, or reset your password on the website.')
+    from apps.accounts.serializers import resolve_login
     User = get_user_model()
-    lookup = {'email__iexact': given} if '@' in given else {'username__iexact': who}
-    names = list(User.objects.filter(**lookup).values_list('username', flat=True)[:2])
+    # Phone number (or, for accounts without one yet, username or email): as the website.
+    resolved = resolve_login(given)
+    names = list(User.objects.filter(username=resolved).values_list('username', flat=True)[:1])
     user = authenticate(username=names[0], password=password) if len(names) == 1 else None
     player = getattr(user, 'player', None) if user else None
     if player is None:
@@ -219,7 +221,7 @@ def password_login(address: str, given: str, password: str):
         if p:
             from apps.accounts import services as accounts
             accounts.audit(p.id, 'chat_login_failed', None, number=f'…{address[-4:]}')
-        raise ChatError('Wrong username or password. Send LOGIN to try again.')
+        raise ChatError('Wrong phone number or password. Send LOGIN to try again.')
     if player.is_suspended:
         raise ChatError('This account has been suspended. Contact support.')
     cache.delete(k_num)

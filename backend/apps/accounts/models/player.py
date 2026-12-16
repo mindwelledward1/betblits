@@ -22,6 +22,9 @@ class Player(models.Model):
     )
     username = models.CharField(max_length=150, unique=True)
     email = models.EmailField(blank=True)
+    # How the player logs in: +2637XXXXXXXX (accounts.utils.normalize_phone). Empty on
+    # accounts made before phone login, until the player adds it.
+    phone = models.CharField(max_length=20, unique=True, null=True, blank=True)
     # Legal name as on the player's identity document (captured with KYC).
     full_name = models.CharField(max_length=150, blank=True, default='')
     kyc_status = models.CharField(max_length=20, choices=Kyc.choices, default=Kyc.UNVERIFIED)

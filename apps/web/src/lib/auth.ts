@@ -54,13 +54,16 @@ export function clearTokens(): void {
   localStorage.removeItem(REFRESH_KEY);
 }
 
-export async function apiLogin(email: string, password: string): Promise<AuthTokens> {
+export async function apiLogin(phone: string, password: string): Promise<AuthTokens> {
   const res = await fetch(`${config.apiUrl}/auth/login/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: email, password }),
+    // The server takes the phone number in its "username" field.
+    body: JSON.stringify({ username: phone.trim(), password }),
   });
   if (!res.ok) {
+    if (res.status === 401) throw new Error('Wrong phone number or password.');
+    if (res.status === 429) throw new Error('Too many attempts. Please wait a minute and try again.');
     const err = await res.json().catch(() => ({}));
     const detail = (err as Record<string, unknown>).detail
       ?? Object.values(err as Record<string, string[]>).flat().join(' ');
@@ -70,8 +73,8 @@ export async function apiLogin(email: string, password: string): Promise<AuthTok
 }
 
 export async function apiRegister(
-  username: string,
-  email: string,
+  fullName: string,
+  phone: string,
   password: string,
   acceptTerms: boolean,
   currency = 'USD',
@@ -80,11 +83,11 @@ export async function apiRegister(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // Attribute the signup to the affiliate link the visitor came through, if any.
-    body: JSON.stringify({ username, email, password, currency, accept_terms: acceptTerms, ...(getReferral() ?? {}) }),
+    body: JSON.stringify({ full_name: fullName, phone, password, currency, accept_terms: acceptTerms, ...(getReferral() ?? {}) }),
   });
   if (res.ok) { clearReferral(); return; }
   const err = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  // DRF field errors ({"email": ["…"]}) go under their inputs; "detail" is form-wide.
+  // DRF field errors ({"phone": ["…"]}) go under their inputs; "detail" is form-wide.
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(err)) {
     if (key !== 'detail') fields[key] = Array.isArray(value) ? value.join(' ') : String(value);

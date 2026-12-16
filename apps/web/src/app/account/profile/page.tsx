@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { FaCrown, FaMedal, FaEnvelope, FaWallet, FaTicketAlt } from 'react-icons/fa';
+import { FaCrown, FaMedal, FaPhone, FaWallet, FaTicketAlt } from 'react-icons/fa';
 import { Card, CardContent } from '@slyk/ui/components/card';
 import { Badge } from '@slyk/ui/components/badge';
 import { useApi } from '@/lib/use-api';
@@ -9,7 +9,8 @@ import { LoadingState } from '@slyk/ui/components/spinner';
 
 interface Me {
   username?: string;
-  email?: string;
+  phone?: string;
+  full_name?: string;
   kyc_status?: string;
   balance?: string;
   currency?: string;
@@ -68,11 +69,12 @@ export default function ProfilePage() {
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-chip text-secondary">
-                <FaEnvelope size={13} />
+                <FaPhone size={13} />
               </span>
               <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">Email</p>
-                <p className="truncate text-sm font-medium">{me?.email || '—'}</p>
+                <p className="text-xs text-muted-foreground">Phone number</p>
+                <p className="truncate text-sm font-medium">{me?.phone || '—'}</p>
+                {me?.full_name && <p className="truncate text-xs text-muted-foreground">{me.full_name}</p>}
               </div>
             </div>
             <div className="flex items-center gap-2.5">

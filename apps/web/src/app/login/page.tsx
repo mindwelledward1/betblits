@@ -15,7 +15,7 @@ function LoginForm() {
   const params = useSearchParams();
   const next = params.get('next') ?? '/';
 
-  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,7 +25,7 @@ function LoginForm() {
     setError('');
     setLoading(true);
     try {
-      await login(email, password);
+      await login(phone, password);
       router.push(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
@@ -38,20 +38,26 @@ function LoginForm() {
     <AuthShell title="Welcome back" subtitle={`Log in to continue to ${identity.site_name}.`}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-bold text-muted-foreground" htmlFor="email">Username or email</label>
+          <label className="text-xs font-bold text-muted-foreground" htmlFor="phone">Phone number</label>
           <input
-            id="email"
-            type="text"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            id="phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="0771234567"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
             required
             className={authInputClass}
           />
+          <p className="text-[11px] text-muted-foreground">
+            Joined before we used phone numbers? Enter your old username here once, then add your phone number.
+          </p>
         </div>
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <label className="text-xs font-bold text-muted-foreground" htmlFor="password">Password</label>
-            <Link href="/forgot-password" className="text-xs font-bold text-secondary hover:underline">Forgot password?</Link>
+            <Link href="/forgot-password" className="text-xs font-bold text-secondary hover:underline">Forgot details?</Link>
           </div>
           <input
             id="password"

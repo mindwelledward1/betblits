@@ -90,24 +90,84 @@ def _lock_signup_identity(username: str, email: str) -> None:
 
 
 @transaction.atomic
-def register_player(*, username: str, email: str, password: str, currency: str = 'USD') -> Player:
-    """Create a Django User + Player atomically, then provision the wallet."""
-    errors = helpers.validate_player_payload({'username': username, 'email': email})
-    if errors:
-        raise ValueError('; '.join(errors))
-    normalized = utils.normalize_username(username)
-    if not normalized:
-        raise ValueError('username must contain letters or numbers')
-    email = email.strip().lower()
-    _lock_signup_identity(normalized, email)
-    if User.objects.filter(username__iexact=normalized).exists():
-        raise ValueError('username already taken')
+def register_player(*, password: str, username: str = '', email: str = '', phone: str = '',
+                    full_name: str = '', currency: str = 'USD') -> Player:
+    """Create a Django User + Player atomically, then provision the wallet.
+    Players sign up with full name, phone and password; the username (their
+    public nickname) is then made from the first name."""
+    phone = utils.normalize_phone(phone) if phone else ''
+    full_name = ' '.join((full_name or '').split())[:150]
+    email = (email or '').strip().lower()
+    if phone:
+        _lock_signup_identity(f'phone:{phone}', '')
+        if Player.objects.filter(phone=phone).exists():
+            raise ValueError('An account with this phone number already exists. Log in instead.')
+    if username:
+        errors = helpers.validate_player_payload({'username': username, 'email': email})
+        if errors:
+            raise ValueError('; '.join(errors))
+        normalized = utils.normalize_username(username)
+        if not normalized:
+            raise ValueError('username must contain letters or numbers')
+        _lock_signup_identity(normalized, email)
+        if User.objects.filter(username__iexact=normalized).exists():
+            raise ValueError('username already taken')
+    else:
+        for _ in range(20):
+            normalized = utils.username_from_name(full_name)
+            if not User.objects.filter(username__iexact=normalized).exists():
+                break
+        else:
+            raise ValueError('Could not create the account. Try again.')
     # Case-insensitive: login resolves an email to exactly one account.
     if email and User.objects.filter(email__iexact=email).exists():
         raise ValueError('email already registered')
     user = User.objects.create_user(username=normalized, email=email, password=password)
-    player = Player.objects.create(user=user, username=normalized, email=email)
+    player = Player.objects.create(user=user, username=normalized, email=email, phone=phone or None,
+                                   full_name=full_name)
     wallet_services.ensure_wallet(player.id, currency=currency)
+    return player
+
+
+@transaction.atomic
+def update_login_details(player: Player, *, full_name=None, phone=None, password=None, username=None) -> Player:
+    """Change a player's full name, phone, password and/or username (the player
+    adding missing details, or staff fixing an account). Raises ValueError."""
+    fields = []
+    if full_name is not None:
+        full_name = ' '.join(str(full_name).split())[:150]
+        if len(full_name) < 2:
+            raise ValueError('Enter your full name.')
+        player.full_name = full_name
+        fields.append('full_name')
+    if phone is not None:
+        phone = utils.normalize_phone(str(phone))
+        _lock_signup_identity(f'phone:{phone}', '')
+        if Player.objects.filter(phone=phone).exclude(pk=player.pk).exists():
+            raise ValueError('Another account already uses this phone number.')
+        player.phone = phone
+        fields.append('phone')
+    user = player.user
+    if username is not None:
+        normalized = utils.normalize_username(str(username))
+        if len(normalized) < 3 or len(normalized) > 30:
+            raise ValueError('Use 3 to 30 letters, numbers or underscores for the username.')
+        if User.objects.filter(username__iexact=normalized).exclude(pk=getattr(user, 'pk', None)).exists():
+            raise ValueError('That username is taken.')
+        player.username = normalized
+        fields.append('username')
+        if user is not None:
+            user.username = normalized
+    if password is not None:
+        if not 8 <= len(str(password)) <= 128:
+            raise ValueError('Use a password of 8 to 128 characters.')
+        if user is None:
+            raise ValueError('This account has no login.')
+        user.set_password(str(password))
+    if user is not None and (password is not None or username is not None):
+        user.save()
+    if fields:
+        player.save(update_fields=fields)
     return player
 
 

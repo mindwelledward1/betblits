@@ -282,7 +282,7 @@ class ApiTests(Base):
         self.make_affiliate()
         self.assertTrue(APIClient().post('/api/affiliates/click/', {'code': 'PARTNER'}, format='json').json()['tracked'])
         res = APIClient().post('/api/auth/register/', {
-            'username': 'newbie', 'email': 'newbie@example.com', 'password': PASSWORD, 'ref': 'partner',
+            'full_name': 'New Bie', 'phone': '0773330001', 'password': PASSWORD, 'ref': 'partner',
             'accept_terms': True,
         }, format='json')
         self.assertEqual(res.status_code, 201, res.content)

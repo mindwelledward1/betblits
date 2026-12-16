@@ -56,7 +56,7 @@ export function DepositBonuses({ onDeposit, showReceived = true }: { onDeposit?:
                 {t.reward === 'freebet' ? <>
                   {t.freebet_count} × {money(t.freebet_amount ?? 0)} free bets (sports or Aviator)
                   {Number(t.freebet_max_win ?? 0) > 0 && <> · win up to {money(t.freebet_max_win ?? 0)} each</>}
-                  {' · '}odds {Number(t.freebet_min_odds ?? 1).toFixed(2)}+ · use within {t.freebet_days} days
+                  {' · '}odds {Number(t.freebet_min_odds ?? 1).toFixed(2)}+ · use within {t.freebet_days} day{t.freebet_days === 1 ? '' : 's'}
                 </> : <>
                   {Number(t.max_bonus) > 0 && <>Up to {money(t.max_bonus)} bonus · </>}
                   Added to your wallet

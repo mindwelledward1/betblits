@@ -1,8 +1,9 @@
 """Logging in and signing up in the chat with the website's own details.
 
-LOGIN asks for the username (or email), then the password, and checks them
-exactly as the website's login does. REGISTER asks for the agent code (checked
-against active agents), a username, the 18+ / terms confirmation, and last the
+LOGIN asks for the phone number, then the password, and checks them exactly
+as the website's login does. REGISTER asks for the agent code (checked against
+active agents), the full name (the chat's WhatsApp number becomes the account's
+phone number), the 18+ / terms confirmation, and last the
 password, so the account is created the moment the password arrives and the
 password is never kept anywhere: the same account then works on the website.
 
@@ -70,7 +71,7 @@ class SignInMixin:
             return [self._password_prompt()]
         self._step('signin', 'username')
         from .engine import _site
-        return [self._r(f'👤 *Log in* with your {_site()} website details.\n\nSend your *username* (or email).',
+        return [self._r(f'👤 *Log in* with your {_site()} website details.\n\nSend your *phone number*.',
                         ['CANCEL', '✖ Cancel'])]
 
     def _password_prompt(self):
@@ -107,10 +108,23 @@ class SignInMixin:
                         'MENU', ['ACCOUNT', '👤 My account'])]
 
     # -- signing up ------------------------------------------------------------------------
+    def _chat_phone(self) -> str:
+        """This chat's WhatsApp number as an account phone number, or '' if it isn't one."""
+        from apps.accounts import utils as account_utils
+        digits = ''.join(ch for ch in str(self.address) if ch.isdigit())
+        try:
+            return account_utils.normalize_phone('+' + digits) if digits else ''
+        except ValueError:
+            return ''
+
     def register(self) -> list[dict]:
         from apps.accounts import signup
+        from apps.accounts.models import Player
         if self.logged_in:
             return [self._r('You are already logged in to an account.', 'MENU')]
+        phone = self._chat_phone()
+        if phone and Player.objects.filter(phone=phone).exists():
+            return [self._r('This WhatsApp number already has an account. Send LOGIN to log in.', 'LOGIN', 'MENU')]
         self.state.pop('signin', None)
         from .engine import _site
         if signup.agent_code_required():
@@ -131,16 +145,14 @@ class SignInMixin:
                 agent = signup.check_agent_code(code)
             except signup.SignupError as exc:
                 return [self._r(f'⚠️ {exc} Send the code again, or CANCEL.', ['CANCEL', '✖ Cancel'])]
-            self._step('signup', 'username', agent_code=agent.code if agent else '')
-            return [self._r('✅ Agent code accepted.\n\nStep 2 of 4: choose a *username* (letters, numbers or _, '
-                            'at least 3). You will use it on the website too.' if agent else
-                            'Step 2 of 4: choose a *username* (letters, numbers or _, at least 3).', ['CANCEL', '✖ Cancel'])]
-        if step == 'username':
-            problem = self._username_problem(value)
-            if problem:
-                return [self._r(f'⚠️ {problem} Try another username.', ['CANCEL', '✖ Cancel'])]
-            from apps.accounts import utils as account_utils
-            self._step('signup', 'terms', username=account_utils.normalize_username(value))
+            self._step('signup', 'name', agent_code=agent.code if agent else '')
+            return [self._r(('✅ Agent code accepted.\n\n' if agent else '') + 'Step 2 of 4: send your *full name*.',
+                            ['CANCEL', '✖ Cancel'])]
+        if step in ('name', 'username'):
+            name = ' '.join(value.split())
+            if not 2 <= len(name) <= 150:
+                return [self._r('⚠️ Send your full name, e.g. Tendai Moyo.', ['CANCEL', '✖ Cancel'])]
+            self._step('signup', 'terms', full_name=name)
             from .menus import site_url
             return [self._r(f'Step 3 of 4: confirm you are *18 or older* and accept our terms '
                             f'({site_url("/legal/terms")}).', ['YES', '✅ I am 18+ and agree'], ['CANCEL', '✖ Cancel'])]
@@ -157,13 +169,16 @@ class SignInMixin:
             return [self._r('⚠️ Use a password of 8 to 128 characters. Send it again.', ['CANCEL', '✖ Cancel'])]
         self.state.pop('signup', None)
         try:
-            player = signup.sign_up(username=f['username'], email='', password=value, agent_code=f.get('agent_code', ''),
+            player = signup.sign_up(full_name=f.get('full_name') or f.get('username', ''), phone=self._chat_phone(),
+                                    password=value, agent_code=f.get('agent_code', ''),
                                     source='whatsapp')
         except signup.SignupError as exc:
             return [self._r(f'⚠️ {exc} Send REGISTER to start again.', ['REGISTER', '📝 Register'], 'MENU')]
         from .engine import _site
-        return self._logged_in(player, f'🎉 Welcome to {_site()}, *{player.username}*! Your account is ready. '
-                                       'Log in on the website with the same username and password.')
+        how = (f'Log in on the website with this phone number ({player.phone}) and the same password.' if player.phone
+               else 'On the website, log in with your username and password, then add your phone number.')
+        return self._logged_in(player, f'🎉 Welcome to {_site()}, *{player.full_name or player.username}*! '
+                                       f'Your account is ready. {how}')
 
     @staticmethod
     def _username_problem(value: str) -> str:

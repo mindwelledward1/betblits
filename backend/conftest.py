@@ -115,3 +115,17 @@ def _plain_cashout(request, django_db_blocker):
         CashoutSettings.load()
         CashoutSettings.objects.filter(pk=1).update(min_seconds_after_bet=0, live_delay_seconds=0, live_until_minute=0,
                                                     max_percent_of_win=0, live_margin_percent=5)
+
+
+@pytest.fixture(autouse=True)
+def _no_seeded_deposit_promotions(request, django_db_blocker):
+    """The live site ships with the Gold deposit Bonus tiers (promotions 0018).
+    Tests set up their own promotions, so they start without those tiers."""
+    from django.test import TransactionTestCase
+
+    cls = request.node.cls
+    if not (cls and issubclass(cls, TransactionTestCase)):
+        return
+    from apps.promotions.models.deposit_bonus import DepositBonus
+    with django_db_blocker.unblock():
+        DepositBonus.objects.filter(name='Gold deposit Bonus').delete()

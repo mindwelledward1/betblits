@@ -484,7 +484,7 @@ class Conversation(MenuMixin, SignInMixin):
             return None
         why = (f'🔒 You were logged out after {self.cfg.session_minutes} minutes without activity.\n\n'
                if self.idle_logout else '🔒 ')
-        return [_reply(f'{why}Log in with your {_site()} website username and password: send *LOGIN*.\n'
+        return [_reply(f'{why}Log in with your {_site()} website phone number and password: send *LOGIN*.\n'
                        'New here? Send *REGISTER* to create an account.', ['LOGIN', '🔓 Log in'], ['REGISTER', '📝 Register'])]
 
     def _player(self):

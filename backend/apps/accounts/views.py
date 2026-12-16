@@ -23,7 +23,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from . import services
+from . import services, utils
 from .emails import send_password_reset_email, send_verification_email, send_welcome_email
 from .models import AuditLog, KYCSubmission, Player
 from .serializers import (
@@ -74,13 +74,11 @@ class RegisterView(APIView):
             from apps.affiliates import services as affiliates
             code = ref if (signup.agent_code_required() or affiliates.get_active_by_code(ref)) else ''
         try:
-            player = signup.sign_up(username=d['username'], email=d['email'], password=d['password'], agent_code=code,
+            player = signup.sign_up(full_name=d['full_name'], phone=d['phone'], password=d['password'], agent_code=code,
                                     campaign=str(request.data.get('ref_campaign') or '')[:50], request=request)
         except signup.SignupError as exc:
             return Response({exc.field: [str(exc)]} if exc.field != 'detail' else {'detail': str(exc)},
                             status=status.HTTP_400_BAD_REQUEST)
-        token = services.generate_verify_token(player.id)
-        send_verification_email(player, token)
         return Response(PlayerSerializer(player).data, status=status.HTTP_201_CREATED)
 
 
@@ -441,7 +439,11 @@ class PlayerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
             qs = qs.order_by(F('wallet_balance').desc(nulls_last=True), '-created_at', '-id')
         q = str(params.get('q') or '').strip().lstrip('#')
         if q:
-            match = Q(username__icontains=q) | Q(email__icontains=q) | Q(full_name__icontains=q)
+            match = Q(username__icontains=q) | Q(email__icontains=q) | Q(full_name__icontains=q) | Q(phone__icontains=q)
+            try:
+                match |= Q(phone=utils.normalize_phone(q))
+            except ValueError:
+                pass
             if q.isdigit():
                 match |= Q(pk=int(q))
             qs = qs.filter(match)
@@ -521,6 +523,26 @@ class PlayerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
             'wallets': {b: str(v) for b, v in wallet_services.get_balances(int(pk)).items()},
         })
 
+    @action(detail=True, methods=['post'], url_path='login-details')
+    def login_details(self, request, pk=None):
+        """POST {username?, full_name?, phone?, password?} — staff fix a player's
+        login details when they forget them. Only the fields sent change."""
+        player = self.get_object()
+        if player.user and (player.user.is_staff or player.user.is_superuser) and not request.user.is_superuser:
+            return Response({'detail': 'Only a superuser can change a staff account.'}, status=status.HTTP_403_FORBIDDEN)
+        changes = {k: request.data.get(k) for k in ('username', 'full_name', 'phone', 'password')
+                   if str(request.data.get(k) or '').strip()}
+        if not changes:
+            return Response({'detail': 'Nothing to change.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            services.update_login_details(player, **changes)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        services.audit(player.id, 'login_details_changed', request, by=request.user.get_username(),
+                       fields=sorted(changes))
+        player.refresh_from_db()
+        return Response(self.get_serializer(player).data)
+
     @action(detail=True, methods=['post'])
     def impersonate(self, request, pk=None):
         """POST {mode: view|full, reason} — a one-hour player session for the
@@ -571,6 +593,28 @@ class PlayerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
         player = services.get_current_player(request)
         if player is None:
             return Response({'detail': 'player profile not found'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(self.get_serializer(player).data)
+
+    @action(detail=False, methods=['post'], url_path='me/details', permission_classes=[IsAuthenticated])
+    def my_details(self, request):
+        """POST {full_name, phone, password} — a player who signed up before phone
+        login adds their full name and phone and sets the password they will use."""
+        player = services.get_current_player(request)
+        if player is None:
+            return Response({'detail': 'player profile not found'}, status=status.HTTP_404_NOT_FOUND)
+        errors = {k: ['This field is required.'] for k in ('full_name', 'phone', 'password')
+                  if not str(request.data.get(k) or '').strip()}
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            services.update_login_details(player, full_name=request.data['full_name'],
+                                          phone=request.data['phone'], password=request.data['password'])
+        except ValueError as exc:
+            msg = str(exc)
+            field = 'phone' if 'phone' in msg.lower() else 'password' if 'password' in msg.lower() else 'full_name'
+            return Response({field: [msg]}, status=status.HTTP_400_BAD_REQUEST)
+        services.audit(player.id, 'details_completed', request)
+        player.refresh_from_db()
         return Response(self.get_serializer(player).data)
 
     @action(detail=False, methods=['get'], url_path='me/stats', permission_classes=[IsAuthenticated])
