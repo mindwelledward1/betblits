@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.betblits.app",
+      "sha256_cert_fingerprints": [
+        "23:0D:46:E7:FB:A8:1B:EE:6F:B4:20:51:95:FE:A7:9B:E3:4B:DA:4E:B9:F0:76:44:85:2A:36:93:BF:CB:05:7F"
+      ]
+    }
+  }
+]

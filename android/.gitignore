@@ -1,0 +1,9 @@
+# Signing key and its passwords: never commit these (the repo is public).
+*.jks
+*.keystore
+keystore.properties
+# Build output
+.gradle/
+build/
+app/build/
+local.properties
