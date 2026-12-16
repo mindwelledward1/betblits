@@ -14,9 +14,9 @@ class CashoutSettings(models.Model):
     min_amount = models.DecimalField(max_digits=10, decimal_places=2, default=1)
     # -- house protection (cashout.py). Every rule leans towards the house. --
     # In play, prices move fastest: a bigger margin than pre-match.
-    live_margin_percent = models.DecimalField(max_digits=5, decimal_places=2, default=8)
+    live_margin_percent = models.DecimalField(max_digits=5, decimal_places=2, default=12)
     # An offer never goes above this share of what the ticket could still win.
-    max_percent_of_win = models.PositiveSmallIntegerField(default=90)
+    max_percent_of_win = models.PositiveSmallIntegerField(default=80)
     # The most one cash-out pays (0 = no cap).
     max_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     # No cash-out until a ticket has been placed this long (stops bet-and-cash-out tricks).

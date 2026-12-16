@@ -38,7 +38,7 @@ class PreMatchRulesTests(TestCase):
         bet = _age(self.bet)
         Event.objects.filter(pk=self.ev.pk).update(odds=D('1.01'))     # fair 10 x 2 / 1.01 x 0.95 = 18.81
         bet.refresh_from_db()
-        self.assertEqual(cashout.bet_offer(bet).value, D('18.00'))        # 90% of the $20 possible win
+        self.assertEqual(cashout.bet_offer(bet).value, D('16.00'))        # 80% of the $20 possible win
         CashoutSettings.objects.update(max_amount=D('5'))
         self.assertEqual(cashout.bet_offer(bet).value, D('5.00'))
 
@@ -67,7 +67,7 @@ class LiveRulesTests(InPlayBase):
     def test_live_offers_use_the_bigger_in_play_margin(self):
         offer = cashout.bet_offer(self.bet)
         self.assertTrue(offer.available, offer.reason)
-        self.assertEqual(offer.value, D('9.20'))                          # same price, 8% in-play margin
+        self.assertEqual(offer.value, D('8.80'))                          # same price, 12% in-play margin
 
     def test_no_live_cash_out_late_or_while_the_feed_pauses(self):
         Event.objects.filter(pk=self.event.pk).update(elapsed=86)
