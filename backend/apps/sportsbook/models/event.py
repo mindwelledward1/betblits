@@ -86,6 +86,9 @@ class Event(models.Model):
     # Match tracker: live events (goals, cards, substitutions, VAR...) and
     # statistics from the feed, refreshed about once a minute while in play.
     live_tracker = models.JSONField(null=True, blank=True)
+    # When the live feed last reported this match in play. A "live" match the
+    # feed has stopped reporting is stale and is cleared (end_stale_live_matches).
+    live_seen_at = models.DateTimeField(null=True, blank=True)
     # In-play trading closes for good once the match reaches the closing minute
     # or extra time, penalties, a suspension or an abandonment (live_guard).
     live_locked_at = models.DateTimeField(null=True, blank=True)

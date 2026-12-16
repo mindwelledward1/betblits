@@ -13,6 +13,8 @@ export interface FreeBet {
   amount: string;
   max_win: string;
   min_odds: string;
+  /** Most matches on the ticket; 0 = no limit. */
+  max_legs?: number;
   expires_at: string;
   name: string;
   status: string;

@@ -13,12 +13,12 @@ interface LiveSettings {
   late_market_choices: { kind: string; label: string }[];
   accept_delay_seconds: number | string; live_price_grace_seconds: number | string;
   betstop_seconds: number | string; redcard_lock_seconds: number | string; big_lead_goals: number | string;
-  live_min_odds: string;
+  live_min_odds: string; stale_live_minutes: number | string;
   held: { id: number; name: string; status: string; elapsed: number | null; reason: string; held_at: string }[];
 }
 
 type NumKey = 'lock_minute' | 'late_minute' | 'accept_delay_seconds' | 'live_price_grace_seconds' | 'betstop_seconds'
-  | 'redcard_lock_seconds' | 'big_lead_goals' | 'live_min_odds';
+  | 'redcard_lock_seconds' | 'big_lead_goals' | 'live_min_odds' | 'stale_live_minutes';
 
 const FIELDS: { key: NumKey; label: string; hint: string; decimal?: boolean }[] = [
   { key: 'lock_minute', label: 'Closing minute', hint: 'Live betting on a match closes at this minute (75 by default). 0 = never.' },
@@ -28,7 +28,45 @@ const FIELDS: { key: NumKey; label: string; hint: string; decimal?: boolean }[] 
   { key: 'redcard_lock_seconds', label: 'Red card lock (seconds)', hint: 'After a red card the whole match locks this long, then opens again. 60 by default. 0 = off.' },
   { key: 'big_lead_goals', label: 'Big lead (goals)', hint: 'A team this many goals ahead has its win, double chances that include it and draw no bet on it locked. They unlock if the lead drops. 2 by default. 0 = off.' },
   { key: 'live_min_odds', label: 'Lowest odds offered', hint: 'Any live price below this is locked. 1.15 by default. 0 = off.', decimal: true },
+  { key: 'stale_live_minutes', label: 'Clear stale live matches after (minutes)', hint: 'A match still showing live that the feed hasn’t reported for this long is cleared automatically (ended, no result). Matches moved to a later date and matches live 3 hours after kick-off are always cleared. 15 by default. 0 = off.' },
 ];
+
+interface StaleList { count: number; results: { id: number; name: string; status: string; elapsed: number | null; starts_at: string | null }[] }
+
+/** Matches stuck as "live": listed, and cleared in one tap. */
+function StaleLive() {
+  const { accessToken } = useAuth();
+  const { data, refetch } = useApi<StaleList>('/admin/sportsbook/events/clear-stale-live/');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  async function clearAll() {
+    if (!accessToken) return;
+    setBusy(true);
+    const res = await authedPost<{ cleared: number }>('/admin/sportsbook/events/clear-stale-live/', {}, accessToken);
+    setBusy(false);
+    setMsg(res.error ?? `Cleared ${res.data?.cleared ?? 0} stale live matches.`);
+    refetch();
+  }
+  return (
+    <div className="mb-4 rounded-xl border border-border/70 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm font-semibold">Stale live matches</p>
+        <Badge tone={(data?.count ?? 0) > 0 ? 'red' : 'green'}>{data?.count ?? 0} now</Badge>
+        <Btn className="ml-auto" variant="outline" busy={busy} disabled={!data?.count} onClick={clearAll}>Clear stale live matches now</Btn>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">Matches still showing live that aren’t really live. They are cleared automatically every minute; this clears them straight away. Open bets on them wait for the real result, or are voided.</p>
+      {msg && <p className="mt-2 text-sm font-semibold">{msg}</p>}
+      {(data?.results.length ?? 0) > 0 && (
+        <ul className="mt-2 space-y-1 text-sm">
+          {data!.results.map((m) => (
+            <li key={m.id}><Link href={`/sportsbook/matches/${m.id}`} className="font-semibold hover:underline">{m.name}</Link>
+              <span className="text-muted-foreground"> · {m.status}{m.elapsed != null ? ` ${m.elapsed}'` : ''}{m.starts_at ? ` · kick-off ${new Date(m.starts_at).toLocaleString()}` : ''}</span></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** Every live-betting rule (Betting settings), and the matches staff have suspended. */
 export function LiveGuardPanel() {
@@ -84,6 +122,7 @@ export function LiveGuardPanel() {
           ))}
         </div>
       )}
+      <StaleLive />
       <div className="mb-4 rounded-xl border border-border/70 p-4">
         <Switch checked={!!form?.live_enabled} onChange={(v) => setForm((f) => f && { ...f, live_enabled: v })}
           label="Live betting on (off: every live match is locked)" />
@@ -123,15 +162,18 @@ export function LiveGuardPanel() {
   );
 }
 
-/** On a match page: its in-play state, and suspend / reopen. */
+const LIVE_CODES = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'SUSP', 'INT', 'LIVE'];
+
+/** On a match page: its in-play state, suspend / reopen, and clear a stale live match. */
 export function LiveControl({ match, onChange }: { match: AdminMatch; onChange: (m: AdminMatch) => void }) {
   const { accessToken } = useAuth();
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (match.state !== 'live' && !match.live_hold_reason && !match.live_locked_at) return null;
+  const showsLive = LIVE_CODES.includes(match.status);
+  if (match.state !== 'live' && !showsLive && !match.live_hold_reason && !match.live_locked_at) return null;
 
-  async function act(path: 'live-hold' | 'live-release') {
+  async function act(path: 'live-hold' | 'live-release' | 'clear-live') {
     if (!accessToken) return;
     setBusy(true); setError('');
     const res = await authedPost<AdminMatch>(`/admin/sportsbook/events/${match.id}/${path}/`,
@@ -160,6 +202,14 @@ export function LiveControl({ match, onChange }: { match: AdminMatch; onChange: 
             <TextInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Incident not in the feed yet" />
           </Field>
           <Btn variant="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => act('live-hold')}>Suspend</Btn>
+        </div>
+      )}
+      {showsLive && (
+        <div className="mt-4 border-t border-border/70 pt-4">
+          <Btn variant="outline" busy={busy} onClick={() => {
+            if (window.confirm('Clear this match from live? It shows as ended (no result) and betting closes. If the feed reports it live again it comes back.')) act('clear-live');
+          }}>Clear from live (stale match)</Btn>
+          <p className="mt-2 text-xs text-muted-foreground">For a match stuck as live. Open bets wait for the real result, or are voided.</p>
         </div>
       )}
     </Panel>

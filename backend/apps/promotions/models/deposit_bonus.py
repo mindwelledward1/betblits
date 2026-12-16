@@ -23,6 +23,8 @@ class DepositBonus(models.Model):
     freebet_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     freebet_max_win = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     freebet_min_odds = models.DecimalField(max_digits=6, decimal_places=2, default=1.5)
+    # Most matches (teams) on one free-bet ticket; 0 = no limit.
+    freebet_max_legs = models.PositiveSmallIntegerField(default=0)
     freebet_days = models.PositiveSmallIntegerField(default=7)
     active = models.BooleanField(default=True)
     min_deposit = models.DecimalField(max_digits=12, decimal_places=2)

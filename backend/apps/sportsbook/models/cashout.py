@@ -62,6 +62,9 @@ class LiveTradingSettings(models.Model):
     # reopens by itself with new prices (0 = off).
     betstop_seconds = models.PositiveSmallIntegerField(default=60)
     redcard_lock_seconds = models.PositiveSmallIntegerField(default=60)
+    # A "live" match the feed hasn't reported for this many minutes is cleared
+    # (ended, no result) so it stops showing as live. 0 = off.
+    stale_live_minutes = models.PositiveSmallIntegerField(default=15)
     # Big lead: a team ahead by this many goals or more has its winning options
     # locked (its win, double chances that include it, draw no bet on it). 0 = off.
     big_lead_goals = models.PositiveSmallIntegerField(default=2)

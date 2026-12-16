@@ -40,7 +40,7 @@ function money(n: number) {
 /** What pays for the slip: the wallet, or one of the player's free bets.
  *  The server checks the same rules — this only shows them before confirming. */
 function payProblems(data: ReturnType<typeof useWallets>['data'], freeBets: FreeBet[], odds: number,
-  fmtOdds: (o: number) => string, stake = 0, singles = false) {
+  fmtOdds: (o: number) => string, stake = 0, singles = false, matches = 1) {
   const out: { wallet: string | null; free: Record<number, string | null> } = { wallet: null, free: {} };
   const info = data?.wallets?.deposit;
   const balance = Number(data?.balance ?? info?.balance ?? 0);
@@ -48,13 +48,14 @@ function payProblems(data: ReturnType<typeof useWallets>['data'], freeBets: Free
   else if (stake > 0 && balance + 1e-9 < stake) out.wallet = 'Not enough for this stake';
   for (const fb of freeBets) {
     out.free[fb.id] = singles ? 'Use it on one ticket (Multiple tab)'
-      : odds + 1e-9 < Number(fb.min_odds) ? `Needs total odds of ${fmtOdds(Number(fb.min_odds))}+` : null;
+      : odds + 1e-9 < Number(fb.min_odds) ? `Needs total odds of ${fmtOdds(Number(fb.min_odds))}+`
+      : fb.max_legs && matches > fb.max_legs ? `At most ${fb.max_legs} match${fb.max_legs === 1 ? '' : 'es'}` : null;
   }
   return out;
 }
 
 function PayPicker({ odds, stake = 0 }: { odds: number; stake?: number }) {
-  const { freeBetId, setFreeBetId, setAccaStake, mode } = useBetslip();
+  const { freeBetId, setFreeBetId, setAccaStake, mode, matchGroups } = useBetslip();
   const { data } = useWallets();
   const { freeBets, loading: freeLoading } = useFreeBets();
   const { oddsFormat } = useSettings();
@@ -67,7 +68,7 @@ function PayPicker({ odds, stake = 0 }: { odds: number; stake?: number }) {
   useEffect(() => {
     if (freeBetId != null && !chosenFree && !freeLoading) setFreeBetId(null);
   }, [freeBetId, chosenFree, freeLoading, setFreeBetId]);
-  const problems = payProblems(data, freeBets, odds, (o) => formatOdds(o, oddsFormat), stake, mode === 'singles');
+  const problems = payProblems(data, freeBets, odds, (o) => formatOdds(o, oddsFormat), stake, mode === 'singles', matchGroups.length);
   const balance = Number(data?.balance ?? 0);
   const option = (key: string, chosen: boolean, why: string | null, onClick: () => void, title: string, sub: string) => (
     <button
@@ -100,7 +101,7 @@ function PayPicker({ odds, stake = 0 }: { odds: number; stake?: number }) {
         {option('wallet', freeBetId == null, problems.wallet, () => setFreeBetId(null), 'My wallet', money(balance))}
         {freeBets.map((fb) => option(`fb${fb.id}`, freeBetId === fb.id, problems.free[fb.id] ?? null, () => setFreeBetId(fb.id),
           `Free bet ${money(Number(fb.amount))}`,
-          `${Number(fb.max_win) > 0 ? `Win up to ${money(Number(fb.max_win))} · ` : ''}odds ${formatOdds(Number(fb.min_odds), oddsFormat)}+`))}
+          `${Number(fb.max_win) > 0 ? `Win up to ${money(Number(fb.max_win))} · ` : ''}total odds ${formatOdds(Number(fb.min_odds), oddsFormat)}+${fb.max_legs ? ` · max ${fb.max_legs} matches` : ''}`))}
       </div>
       {chosenFree && (
         <p className="mt-2 rounded-lg bg-secondary/10 px-3 py-2 text-[11.5px] font-semibold leading-snug">
@@ -118,11 +119,11 @@ function ConfirmBet({ odds, legOdds, isMultiple, stake, payout, combined, bets, 
   odds: number; legOdds: number[]; isMultiple: boolean; stake: number; payout: number;
   combined: number | null; bets: number; onCancel: () => void; onConfirm: () => Promise<void>;
 }) {
-  const { freeBetId, busy, mode } = useBetslip();
+  const { freeBetId, busy, mode, matchGroups } = useBetslip();
   const { data } = useWallets();
   const { freeBets } = useFreeBets();
   const { oddsFormat } = useSettings();
-  const problems = payProblems(data, freeBets, odds, (o) => formatOdds(o, oddsFormat), stake, mode === 'singles');
+  const problems = payProblems(data, freeBets, odds, (o) => formatOdds(o, oddsFormat), stake, mode === 'singles', matchGroups.length);
   const canPay = freeBetId != null ? (problems.free[freeBetId] ?? 'gone') === null : problems.wallet === null;
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-end bg-black/40" onClick={onCancel}>

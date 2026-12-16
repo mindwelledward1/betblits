@@ -16,8 +16,17 @@ FETCH = 'apps.sportsbook.services.ApiFootballClient.fetch_fixtures_by_ids'
 
 
 @override_settings(SPORTSBOOK_MATCH_MAX_MINUTES=180)
+
+def _no_quiet_rule():
+    """These tests cover the 3-hour rule; the "not reported for N minutes" rule is off."""
+    from apps.sportsbook.models import LiveTradingSettings
+    cfg = LiveTradingSettings.load()
+    cfg.stale_live_minutes = 0
+    cfg.save()
+
 class ResultPollTests(TestCase):
     def setUp(self):
+        _no_quiet_rule()
         from apps.accounts import services as accounts
         self.player = accounts.create_player(username='punter')
 

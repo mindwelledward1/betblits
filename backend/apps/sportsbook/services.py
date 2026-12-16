@@ -99,16 +99,45 @@ def stuck_without_result(now=None):
 NO_RESULT_STATUS = 'NR'
 
 
-def end_stale_live_matches(*, now=None) -> int:
-    """Matches still "live" SPORTSBOOK_MATCH_MAX_MINUTES after kick-off become
-    NR (ended, no result) and close. Deliberately not FT: settling from a score
-    frozen mid-match would pay the wrong tickets. Returns how many changed."""
-    stuck = Event.objects.filter(status__in=LIVE_STATUSES, starts_at__lte=match_over_by(now))
-    ids = list(stuck.values_list('pk', flat=True))
+def stale_live(now=None):
+    """Q for matches marked live that aren't really live any more:
+    - kicked off more than SPORTSBOOK_MATCH_MAX_MINUTES ago (the feed missed full time);
+    - kick-off moved into the future (postponed or rescheduled while "live");
+    - from the feed, kicked off, and not reported live for Betting settings'
+      "Clear stale live matches after" minutes (the feed dropped it)."""
+    from datetime import timedelta
+    from django.db.models import Q
+    from .models import LiveTradingSettings
+    now = now or timezone.now()
+    q = Q(starts_at__lte=match_over_by(now)) | Q(starts_at__gt=now + timedelta(minutes=10))
+    minutes = LiveTradingSettings.current().stale_live_minutes
+    if minutes:
+        cutoff = now - timedelta(minutes=minutes)
+        quiet = (Q(live_seen_at__isnull=True) | Q(live_seen_at__lt=cutoff)) & (
+            Q(live_odds_at__isnull=True) | Q(live_odds_at__lt=cutoff))
+        q |= Q(provider=ApiFootballClient.provider_name, starts_at__lte=cutoff) & quiet
+    return Q(status__in=LIVE_STATUSES) & q
+
+
+def clear_live(ids, *, reason: str) -> int:
+    """Take matches off live: NR (ended, no result), closed, nothing locked.
+    Deliberately not FT: settling from a score frozen mid-match would pay the
+    wrong tickets. Open bets wait for the real result from the feed, or are
+    voided by auto_resolve_markets after SPORTSBOOK_UNPLAYED_VOID_HOURS. A
+    later live update from the feed puts a match that is really live back."""
+    ids = list(ids)
     if ids:
-        Event.objects.filter(pk__in=ids).update(status=NO_RESULT_STATUS, is_open=False, live_main_open=False)
-        logger.info('ended %s matches the feed left live past the longest match length: %s', len(ids), ids[:50])
+        Event.objects.filter(pk__in=ids).update(
+            status=NO_RESULT_STATUS, is_open=False, live_main_open=False, live_locked_at=None,
+            live_hold_reason='', live_hold_at=None)
+        logger.info('cleared %s stale live matches (%s): %s', len(ids), reason, ids[:50])
     return len(ids)
+
+
+def end_stale_live_matches(*, now=None) -> int:
+    """Clear every stale live match (see stale_live). Returns how many changed."""
+    ids = Event.objects.filter(stale_live(now)).values_list('pk', flat=True)
+    return clear_live(ids, reason='automatic')
 
 
 def list_events(
@@ -381,10 +410,10 @@ def _free_bet_stake(player_id: int, free_bet_id) -> Decimal:
     return fb.amount
 
 
-def _take_free_bet(player_id: int, free_bet_id, odds):
+def _take_free_bet(player_id: int, free_bet_id, odds, legs: int = 1):
     from apps.promotions import free_bets
     try:
-        return free_bets.take(player_id=player_id, free_bet_id=free_bet_id, on='sports', odds=odds)
+        return free_bets.take(player_id=player_id, free_bet_id=free_bet_id, on='sports', odds=odds, legs=legs)
     except free_bets.FreeBetError as exc:
         raise ValueError(str(exc)) from exc
 
@@ -815,7 +844,7 @@ def place_accumulator(
     for o in review['per_match']:
         combined *= o
     combined_odds = utils.quantize(combined)
-    fb = _take_free_bet(player_id, free_bet_id, combined_odds) if free else None
+    fb = _take_free_bet(player_id, free_bet_id, combined_odds, legs=len(review['groups'])) if free else None
     if player_id is not None and not free:
         wallet_services.check_min_odds(wallet, combined_odds)
         if wallet == 'bonus':
@@ -1428,10 +1457,18 @@ def sync_fixture(fixture: FixtureUpdate) -> Optional[Event]:
         del live_fields['score_home'], live_fields['score_away']
     else:
         update_fields += _note_goal(event, home, away)
+    was_cleared = event.status == NO_RESULT_STATUS
     for field, value in live_fields.items():
         if getattr(event, field) != value:
             setattr(event, field, value)
             update_fields.append(field)
+    if fixture.is_live:
+        event.live_seen_at = timezone.now()
+        update_fields.append('live_seen_at')
+        # Cleared as stale but the feed says it's really in play: back on live.
+        if was_cleared and trading_live and not event.is_open:
+            event.is_open = True
+            update_fields.append('is_open')
     from . import live_guard
     update_fields += live_guard.check_clock(event)
     if update_fields:

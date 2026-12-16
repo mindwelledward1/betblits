@@ -597,6 +597,7 @@ class AdminLiveTradingSettingsView(APIView):
         'betstop_seconds': (0, 300, 'Goal lock: 0–300 seconds (0 = off).'),
         'redcard_lock_seconds': (0, 300, 'Red card lock: 0–300 seconds (0 = off).'),
         'big_lead_goals': (0, 10, 'Big lead: 0–10 goals (0 = off).'),
+        'stale_live_minutes': (0, 240, 'Clear stale live matches after: 0–240 minutes (0 = off).'),
     }
 
     def _payload(self):

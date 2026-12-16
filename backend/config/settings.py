@@ -406,6 +406,11 @@ CELERY_BEAT_SCHEDULE = {
         # time from the provider (usually one request); NR after 3h without one.
         'schedule': 120.0,
     },
+    'sportsbook-clear-stale-live-matches': {
+        'task': 'apps.sportsbook.tasks.clear_stale_live_matches',
+        # Every minute: matches stuck as "live" stop showing live (no API request).
+        'schedule': 60.0,
+    },
     'sportsbook-clear-old-matches': {
         'task': 'apps.sportsbook.tasks.clear_old_matches',
         # Hourly: close stale matches, delete old ones nobody bet on.

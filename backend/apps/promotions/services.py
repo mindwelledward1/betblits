@@ -258,6 +258,7 @@ def _give_free_bets(tier: DepositBonus, promo: Promotion, *, player_id: int, amo
         return claim
     free_bets.issue(player_id=player_id, count=tier.freebet_count, amount=tier.freebet_amount,
                     max_win=tier.freebet_max_win, min_odds=tier.freebet_min_odds, days=tier.freebet_days,
+                    max_legs=tier.freebet_max_legs,
                     claim=claim, name=tier.name)
     claim.bonus_credited = True
     claim.status = PromotionClaim.Status.COMPLETED

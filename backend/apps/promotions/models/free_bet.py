@@ -23,6 +23,7 @@ class FreeBet(models.Model):
     max_win = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     # Sports tickets only: the ticket's (combined) odds must be at least this.
     min_odds = models.DecimalField(max_digits=6, decimal_places=2, default=1)
+    max_legs = models.PositiveSmallIntegerField(default=0)  # most matches on the ticket; 0 = no limit
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.AVAILABLE, db_index=True)
     expires_at = models.DateTimeField()
     used_on = models.CharField(max_length=8, choices=UsedOn.choices, default='', blank=True)

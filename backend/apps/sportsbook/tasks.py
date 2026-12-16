@@ -132,6 +132,12 @@ def clear_old_matches() -> dict:
     return services.clear_old_matches()
 
 
+@shared_task(name='apps.sportsbook.tasks.clear_stale_live_matches')
+def clear_stale_live_matches() -> int:
+    """Every minute: matches stuck as "live" are cleared (no feed request)."""
+    return services.end_stale_live_matches()
+
+
 @shared_task(name='apps.sportsbook.tasks.check_overdue_live_matches')
 def check_overdue_live_matches(force: bool = False) -> dict:
     """Every 2 min: ask the provider about matches still marked live after they

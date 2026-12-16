@@ -153,6 +153,15 @@ class FreeBetTests(Base):
         self.assertEqual((slip.status, slip.payout), (BetSlip.Status.WON, D('6.00')))
         self.assertEqual(self.wallet().balance, D('11.00'))
 
+    def test_free_ticket_match_limit(self):
+        fb = free_bets.issue(player_id=self.player.id, count=1, amount=D('1'), min_odds=D('1.50'), max_legs=2)[0]
+        self.assertEqual(free_bets.payload(fb)['max_legs'], 2)
+        three = [{'event': n, 'odds': D('2')} for n in ('A v B', 'C v D', 'E v F')]
+        with self.assertRaisesMessage(ValueError, 'at most 2 matches'):
+            sb.place_accumulator(stake=D('1'), player_id=self.player.id, free_bet_id=fb.id, legs=three)
+        slip = sb.place_accumulator(stake=D('1'), player_id=self.player.id, free_bet_id=fb.id, legs=three[:2])
+        self.assertEqual(slip.free_bet_id, fb.id)
+
     def test_free_bets_cannot_be_cashed_out(self):
         from apps.sportsbook import cashout
         bet = sb.place_bet(event='A v B', stake=D('2'), odds=D('2'), player_id=self.player.id, free_bet_id=self.fb.id)

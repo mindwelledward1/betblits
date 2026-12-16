@@ -32,19 +32,19 @@ def available(player_id: int, *, now=None):
 
 
 def issue(*, player_id: int, count: int, amount, max_win=0, min_odds=1, days: int = 7, claim=None,
-          name: str = '', now=None) -> list[FreeBet]:
+          name: str = '', max_legs: int = 0, now=None) -> list[FreeBet]:
     now = now or timezone.now()
     amount = utils.quantize(Decimal(amount))
     return FreeBet.objects.bulk_create([
         FreeBet(player_id=player_id, amount=amount, max_win=utils.quantize(Decimal(max_win or 0)),
-                min_odds=Decimal(min_odds or 1), expires_at=now + timedelta(days=max(int(days), 1)),
+                min_odds=Decimal(min_odds or 1), max_legs=int(max_legs or 0), expires_at=now + timedelta(days=max(int(days), 1)),
                 claim=claim, name=name)
         for _ in range(int(count))
     ])
 
 
 @transaction.atomic
-def take(*, player_id: int, free_bet_id, on: str, odds=None, now=None) -> FreeBet:
+def take(*, player_id: int, free_bet_id, on: str, odds=None, legs: int | None = None, now=None) -> FreeBet:
     """Lock one of the player's free bets and mark it used on 'sports' or
     'aviator'. For a sports ticket `odds` (the ticket's combined odds) must
     meet the ticket's minimum. Raises FreeBetError."""
@@ -60,6 +60,9 @@ def take(*, player_id: int, free_bet_id, on: str, odds=None, now=None) -> FreeBe
         raise FreeBetError('That free bet has been used or has expired.')
     if on == FreeBet.UsedOn.SPORTS and odds is not None and Decimal(str(odds)) < fb.min_odds:
         raise FreeBetError(f'A free bet needs total odds of at least {fb.min_odds:.2f}.')
+    if on == FreeBet.UsedOn.SPORTS and legs and fb.max_legs and legs > fb.max_legs:
+        raise FreeBetError(f'A free bet ticket can have at most {fb.max_legs} '
+                           f'match{"" if fb.max_legs == 1 else "es"}.')
     fb.status, fb.used_on, fb.used_at = FreeBet.Status.USED, on, now
     fb.save(update_fields=['status', 'used_on', 'used_at'])
     return fb
@@ -107,6 +110,6 @@ def expire(*, now=None) -> int:
 
 def payload(fb: FreeBet) -> dict:
     return {
-        'id': fb.id, 'amount': f'{fb.amount:.2f}', 'max_win': f'{fb.max_win:.2f}', 'min_odds': f'{fb.min_odds:.2f}',
+        'id': fb.id, 'amount': f'{fb.amount:.2f}', 'max_win': f'{fb.max_win:.2f}', 'min_odds': f'{fb.min_odds:.2f}', 'max_legs': fb.max_legs,
         'expires_at': fb.expires_at.isoformat(), 'name': fb.name, 'status': fb.status, 'used_on': fb.used_on,
     }

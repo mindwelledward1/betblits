@@ -447,6 +447,33 @@ class AdminEventViewSet(viewsets.ModelViewSet):
         live_guard.release(event, by=request.user.get_username())
         return Response(self.get_serializer(self.get_queryset().get(pk=pk)).data)
 
+    @action(detail=True, methods=['post'], url_path='clear-live')
+    def clear_live(self, request, pk=None):
+        """POST — take this match off live now (ended, no result; betting
+        closed). Open bets wait for the real result or are voided later."""
+        from apps.accounts import services as accounts_services
+        from .services import LIVE_STATUSES, clear_live
+        event = self.get_object()
+        if event.status not in LIVE_STATUSES:
+            return Response({'detail': 'This match isn’t showing as live.'}, status=status.HTTP_409_CONFLICT)
+        clear_live([event.pk], reason=f'by {request.user.get_username()}')
+        accounts_services.audit(None, 'event_edited', request, action='clear_live', event=event.pk)
+        return Response(self.get_serializer(self.get_queryset().get(pk=pk)).data)
+
+    @action(detail=False, methods=['get', 'post'], url_path='clear-stale-live')
+    def clear_stale_live(self, request):
+        """GET — the matches stuck as live now. POST — clear them all now."""
+        from apps.accounts import services as accounts_services
+        from .services import end_stale_live_matches, stale_live
+        if request.method == 'GET':
+            rows = Event.objects.filter(stale_live()).order_by('starts_at')[:100]
+            return Response({'count': Event.objects.filter(stale_live()).count(), 'results': [
+                {'id': e.id, 'name': e.name, 'status': e.status, 'elapsed': e.elapsed, 'starts_at': e.starts_at,
+                 'live_seen_at': e.live_seen_at} for e in rows]})
+        n = end_stale_live_matches()
+        accounts_services.audit(None, 'event_edited', request, action='clear_stale_live', cleared=n)
+        return Response({'cleared': n})
+
     @action(detail=False, methods=['post'])
     def cleanup(self, request):
         """POST {dry_run?: bool} — the hourly match housekeeping

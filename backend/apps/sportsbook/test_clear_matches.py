@@ -15,6 +15,14 @@ from apps.sportsbook.models import Bet, BetLeg, BetSlip, Event, Market, MarketOu
 
 
 @override_settings(SPORTSBOOK_MATCH_MAX_MINUTES=180, SPORTSBOOK_DELETE_MATCHES_AFTER_HOURS=48)
+
+def _no_quiet_rule():
+    """These tests cover the 3-hour rule; the "not reported for N minutes" rule is off."""
+    from apps.sportsbook.models import LiveTradingSettings
+    cfg = LiveTradingSettings.load()
+    cfg.stale_live_minutes = 0
+    cfg.save()
+
 class ClearOldMatchesTests(TestCase):
     def match(self, name, hours_ago, **kw):
         return Event.objects.create(name=name, odds=D('2'), starts_at=timezone.now() - timedelta(hours=hours_ago), **kw)
@@ -105,6 +113,7 @@ class ClearOldMatchesTests(TestCase):
 @override_settings(SPORTSBOOK_MATCH_MAX_MINUTES=180)
 class StuckLiveTests(TestCase):
     def setUp(self):
+        _no_quiet_rule()
         mk = lambda name, h, status: Event.objects.create(  # noqa: E731
             name=name, odds=D('2'), starts_at=timezone.now() - timedelta(hours=h), status=status)
         mk('Live now', 1, '2H')
@@ -132,6 +141,10 @@ class StuckLiveTests(TestCase):
 
 @override_settings(SPORTSBOOK_MATCH_MAX_MINUTES=180)
 class EndStaleLiveTests(TestCase):
+    def setUp(self):
+        super().setUp()
+        _no_quiet_rule()
+
     def test_frozen_live_match_ends_without_a_result(self):
         mk = lambda name, minutes, status: Event.objects.create(  # noqa: E731
             name=name, odds=D('2'), starts_at=timezone.now() - timedelta(minutes=minutes), status=status,

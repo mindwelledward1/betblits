@@ -14,7 +14,7 @@ interface Tier {
   wagering_multiplier: string; limit: Limit; starts_at: string | null; ends_at: string | null;
   given: number; total_given: string;
   reward: Reward; freebet_count: number; freebet_amount: string; freebet_max_win: string;
-  freebet_min_odds: string; freebet_days: number;
+  freebet_min_odds: string; freebet_max_legs: number; freebet_days: number;
 }
 
 const LIMITS: { id: Limit; label: string }[] = [
@@ -26,7 +26,7 @@ const REWARDS: { id: Reward; label: string }[] = [
 const BLANK = {
   name: '', active: true, min_deposit: '', max_deposit: '', percent: '', max_bonus: '0', wagering_multiplier: '0',
   limit: 'every' as Limit, starts_at: '', ends_at: '',
-  reward: 'freebet' as Reward, freebet_count: '3', freebet_amount: '1.00', freebet_max_win: '0', freebet_min_odds: '1.50', freebet_days: '7',
+  reward: 'freebet' as Reward, freebet_count: '3', freebet_amount: '1.00', freebet_max_win: '0', freebet_min_odds: '1.50', freebet_max_legs: '0', freebet_days: '7',
 };
 type Form = typeof BLANK;
 
@@ -39,7 +39,7 @@ function example(f: Form) {
     const n = Number(f.freebet_count), each = Number(f.freebet_amount), cap = Number(f.freebet_max_win);
     if (!(n > 0) || !(each > 0) || f.min_deposit === '') return null;
     return `A deposit of ${range({ min_deposit: f.min_deposit, max_deposit: f.max_deposit || null })} gets ${n} free bet${n === 1 ? '' : 's'} of ${money(each)}`
-      + ` (odds ${Number(f.freebet_min_odds || 1).toFixed(2)}+, use within ${f.freebet_days} days). A win pays the winnings only`
+      + ` (total ticket odds ${Number(f.freebet_min_odds || 1).toFixed(2)}+${Number(f.freebet_max_legs) > 0 ? `, at most ${f.freebet_max_legs} matches` : ''}, use within ${f.freebet_days} days). A win pays the winnings only`
       + `${cap > 0 ? `, at most ${money(cap)} per ticket` : ''}, into the wallet.`;
   }
   const pct = Number(f.percent), low = Number(f.min_deposit);
@@ -71,7 +71,7 @@ export function DepositBonuses() {
       max_bonus: t.max_bonus, wagering_multiplier: t.wagering_multiplier, limit: t.limit,
       starts_at: toLocal(t.starts_at), ends_at: toLocal(t.ends_at),
       reward: t.reward ?? 'cash', freebet_count: String(t.freebet_count ?? 0), freebet_amount: t.freebet_amount ?? '0',
-      freebet_max_win: t.freebet_max_win ?? '0', freebet_min_odds: t.freebet_min_odds ?? '1.50', freebet_days: String(t.freebet_days ?? 7),
+      freebet_max_win: t.freebet_max_win ?? '0', freebet_min_odds: t.freebet_min_odds ?? '1.50', freebet_max_legs: String(t.freebet_max_legs ?? 0), freebet_days: String(t.freebet_days ?? 7),
     } : BLANK);
   }
 
@@ -84,6 +84,7 @@ export function DepositBonuses() {
       max_bonus: form.max_bonus === '' ? '0' : form.max_bonus,
       percent: form.reward === 'freebet' ? '0' : form.percent,
       freebet_count: Number(form.freebet_count || 0), freebet_days: Number(form.freebet_days || 7),
+      freebet_max_legs: Number(form.freebet_max_legs || 0),
       freebet_max_win: form.freebet_max_win === '' ? '0' : form.freebet_max_win,
       starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : null,
       ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
@@ -166,7 +167,7 @@ export function DepositBonuses() {
                     </td>
                     <td className="px-3 py-3 text-xs tabular-nums">
                       {t.reward === 'freebet'
-                        ? <>Max win {Number(t.freebet_max_win) > 0 ? money(t.freebet_max_win) : 'no limit'} · odds {Number(t.freebet_min_odds).toFixed(2)}+ · {t.freebet_days} days</>
+                        ? <>Max win {Number(t.freebet_max_win) > 0 ? money(t.freebet_max_win) : 'no limit'} · total odds {Number(t.freebet_min_odds).toFixed(2)}+ · {Number(t.freebet_max_legs) > 0 ? `max ${t.freebet_max_legs} matches` : 'any number of matches'} · {t.freebet_days} days</>
                         : 'Into the wallet'}
                     </td>
                     <td className="px-3 py-3 text-xs">{LIMITS.find((l) => l.id === t.limit)?.label}</td>
@@ -214,7 +215,8 @@ export function DepositBonuses() {
               <Field label="Number of free bets" hint="Tickets given on the deposit (1–50)"><TextInput type="number" min="1" max="50" step="1" value={form.freebet_count} onChange={(e) => set('freebet_count', e.target.value)} /></Field>
               <Field label="Value of each ($)" hint="The stake of each free bet"><TextInput type="number" min="0.10" step="0.01" value={form.freebet_amount} onChange={(e) => set('freebet_amount', e.target.value)} /></Field>
               <Field label="Maximum win per ticket ($)" hint="0 = no limit"><TextInput type="number" min="0" step="0.01" value={form.freebet_max_win} onChange={(e) => set('freebet_max_win', e.target.value)} /></Field>
-              <Field label="Minimum odds" hint="Sports tickets only"><TextInput type="number" min="1" step="0.01" value={form.freebet_min_odds} onChange={(e) => set('freebet_min_odds', e.target.value)} /></Field>
+              <Field label="Minimum total ticket odds" hint="All the odds on the bonus ticket multiplied together. Sports tickets only"><TextInput type="number" min="1" step="0.01" value={form.freebet_min_odds} onChange={(e) => set('freebet_min_odds', e.target.value)} /></Field>
+              <Field label="Maximum number of teams (matches) on bonus ticket" hint="0 = no limit"><TextInput type="number" min="0" max="50" step="1" value={form.freebet_max_legs} onChange={(e) => set('freebet_max_legs', e.target.value)} /></Field>
               <Field label="Days to use them"><TextInput type="number" min="1" max="90" step="1" value={form.freebet_days} onChange={(e) => set('freebet_days', e.target.value)} /></Field>
             </> : <>
               <Field label="Cash (% of deposit)"><TextInput type="number" min="0" max="500" step="0.01" value={form.percent} onChange={(e) => set('percent', e.target.value)} /></Field>

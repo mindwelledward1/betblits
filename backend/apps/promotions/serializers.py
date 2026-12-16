@@ -69,7 +69,7 @@ class DepositBonusSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DepositBonus
-        fields = ['id', 'name', 'active', 'min_deposit', 'max_deposit', 'reward', 'freebet_count', 'freebet_amount', 'freebet_max_win', 'freebet_min_odds', 'freebet_days', 'percent', 'max_bonus',
+        fields = ['id', 'name', 'active', 'min_deposit', 'max_deposit', 'reward', 'freebet_count', 'freebet_amount', 'freebet_max_win', 'freebet_min_odds', 'freebet_max_legs', 'freebet_days', 'percent', 'max_bonus',
                   'wagering_multiplier', 'limit', 'starts_at', 'ends_at', 'created_at', 'updated_at']
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -91,6 +91,8 @@ class DepositBonusSerializer(serializers.ModelSerializer):
             odds = get('freebet_min_odds')
             if odds is None or not Decimal('1') <= odds <= Decimal('1000'):
                 raise serializers.ValidationError({'freebet_min_odds': 'Between 1.00 and 1000.'})
+            if not 0 <= (get('freebet_max_legs') or 0) <= 50:
+                raise serializers.ValidationError({'freebet_max_legs': '0 to 50 matches (0 = no limit).'})
             days = get('freebet_days') or 0
             if not 1 <= days <= 90:
                 raise serializers.ValidationError({'freebet_days': '1 to 90 days.'})
@@ -113,7 +115,7 @@ class PublicDepositBonusSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DepositBonus
-        fields = ['id', 'name', 'min_deposit', 'max_deposit', 'reward', 'freebet_count', 'freebet_amount', 'freebet_max_win', 'freebet_min_odds', 'freebet_days', 'percent', 'max_bonus', 'wagering_multiplier',
+        fields = ['id', 'name', 'min_deposit', 'max_deposit', 'reward', 'freebet_count', 'freebet_amount', 'freebet_max_win', 'freebet_min_odds', 'freebet_max_legs', 'freebet_days', 'percent', 'max_bonus', 'wagering_multiplier',
                   'limit', 'ends_at']
         read_only_fields = fields
 
