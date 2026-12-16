@@ -1,5 +1,7 @@
 from django.urls import path
 
+from .business import BusinessEntryView, BusinessFinanceView
+
 from .views import (
     AuditCosignView, AuditFileView, AuditSubmitView, AuditUploadView, AuditsView, DecideWithdrawalView,
     ExpenseView, ExpensesView, OverviewView, PoolDayView, PoolLedgerView, ProposalVoteView, ProposalsView,
@@ -8,6 +10,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path('admin/business-finance/', BusinessFinanceView.as_view(), name='business-finance'),
+    path('admin/business-finance/<int:pk>/', BusinessEntryView.as_view(), name='business-entry'),
     path('admin/revenue-share/', OverviewView.as_view(), name='revenue-overview'),
     path('admin/revenue-share/lock/', RevenueLockView.as_view(), name='revenue-lock'),
     path('admin/revenue-share/savings/', SavingsView.as_view(), name='revenue-savings'),

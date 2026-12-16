@@ -199,9 +199,7 @@ def admin_analytics(request):
     })
 
 
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_profit(request):
+def profit_summary(frame=None, start=None, end=None) -> dict:
     """GET /admin/profit/?frame=today|yesterday|7d|30d|90d|this_month|last_month|
     this_year|all|custom[&start=&end=] — what the house made in a period:
     stakes and payouts per product, gross gaming revenue, the bonuses and agent
@@ -217,11 +215,7 @@ def admin_profit(request):
     from apps.wallet.models import LedgerEntry
     from common import timeframes
 
-    q = request.query_params
-    try:
-        window = timeframes.resolve(q.get('frame') or 'today', start=q.get('start'), end=q.get('end'))
-    except timeframes.TimeframeError as exc:
-        return Response({'detail': str(exc)}, status=400)
+    window = timeframes.resolve(frame or 'today', start=start, end=end)
     s, e = window.start, window.end
     ledger = LedgerEntry.objects.filter(created_at__lt=e)
     if s is not None:
@@ -251,7 +245,23 @@ def admin_profit(request):
 
     m = lambda v: f'{v:.2f}'  # noqa: E731
     pct = lambda part, whole: f'{part / whole * 100:.1f}' if whole else None  # noqa: E731
-    return Response({
+    from django.db.models import Min
+    from apps.sportsbook.models import BetSlip
+
+    def _in(qs, field='created_at'):
+        qs = qs.filter(**{f'{field}__lt': e})
+        return qs.filter(**{f'{field}__gte': s}) if s is not None else qs
+
+    tickets = _in(Bet.objects.all(), 'placed_at').count() + _in(BetSlip.objects.all(), 'placed_at').count()
+    bettors = ledger.filter(kind='bet_stake').values('wallet__player_id').distinct().count()
+    new_players = _in(Player.objects.all()).count()
+    firsts = (LedgerEntry.objects.filter(kind='deposit').values('wallet_id')
+              .annotate(first=Min('created_at')).filter(first__lt=e))
+    if s is not None:
+        firsts = firsts.filter(first__gte=s)
+    first_deposits = firsts.count()
+
+    return {
         'frame': window.frame, 'label': window.label,
         'sportsbook': {'stakes': m(sb_stakes), 'payouts': m(sb_payouts), 'ggr': m(sb_stakes - sb_payouts), 'margin': pct(sb_stakes - sb_payouts, sb_stakes)},
         'aviator': {'stakes': m(av_stakes), 'payouts': m(av_payouts), 'ggr': m(av_stakes - av_payouts), 'margin': pct(av_stakes - av_payouts, av_stakes)},
@@ -259,7 +269,20 @@ def admin_profit(request):
         'bonuses': m(bonuses), 'agent_commission': m(agents), 'adjustments': m(adjustments),
         'profit': m(profit), 'profit_margin': pct(profit, stakes),
         'cash': {'deposits': m(k('deposit')), 'withdrawals': m(-k('withdrawal')), 'net': m(k('deposit') + k('withdrawal'))},
-    })
+        'activity': {'tickets': tickets, 'bettors': bettors, 'new_players': new_players, 'first_deposits': first_deposits},
+    }
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_profit(request):
+    """GET /admin/profit/?frame=…[&start=&end=] — see profit_summary."""
+    from common import timeframes
+    q = request.query_params
+    try:
+        return Response(profit_summary(q.get('frame'), q.get('start'), q.get('end')))
+    except timeframes.TimeframeError as exc:
+        return Response({'detail': str(exc)}, status=400)
 
 
 @api_view(['GET'])

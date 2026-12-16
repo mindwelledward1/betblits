@@ -2,16 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import type { IconType } from 'react-icons';
 import {
-  BsAirplane, BsArrowRight, BsBroadcast, BsCalendar2Week, BsCashCoin, BsCashStack, BsDiagram3, BsGraphUpArrow, BsGrid1X2,
-  BsPersonBadge, BsPersonPlus, BsReceipt, BsTicketPerforated, BsWallet2, BsExclamationTriangle,
+  BsArrowRight, BsBroadcast, BsCalendar2Week, BsCheckCircle, BsTicketPerforated, BsExclamationTriangle,
 } from 'react-icons/bs';
 import { MoneyOwedPanel } from '@/components/money-owed-panel';
 import { SavingsCard } from '@/components/revenue/savings-panel';
-import { ProfitPanel } from '@/components/profit-panel';
 import { RealtimeFeed } from '@/components/realtime-feed';
-import { Badge, Panel, PageHeader, StatTile, cx, money } from '@/components/console/ui';
+import { Panel, StatTile, cx, money } from '@/components/console/ui';
 import { useApi } from '@/lib/use-api';
 import { LiveIndicator, usePolling } from '@slyk/ui/components/analytics';
 
@@ -62,73 +59,96 @@ function WeekChart({ week }: { week: NonNullable<Stats['week']> }) {
   );
 }
 
-function QueueRow({ icon: Icon, label, count, href, hint }: {
-  icon: IconType; label: string; count: number; href: string; hint: string;
-}) {
-  const hot = count > 0;
-  return (
-    <Link
-      href={href}
-      className="group flex items-center gap-3.5 rounded-xl border border-border/60 bg-background/40 px-4 py-3 transition-colors hover:border-secondary/50 hover:bg-muted/40"
-    >
-      <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', hot ? 'bg-gold/15 text-gold' : 'bg-muted text-muted-foreground')}>
-        <Icon size={16} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold">{label}</span>
-        <span className="block truncate text-xs text-muted-foreground">{hint}</span>
-      </span>
-      <span className={cx('text-xl font-extrabold tabular-nums', hot ? 'text-foreground' : 'text-muted-foreground/60')}>{count}</span>
-      <BsArrowRight className="text-muted-foreground transition-transform group-hover:translate-x-0.5" size={14} />
-    </Link>
+interface Profit {
+  ggr: string; margin: string | null; profit: string; stakes: string;
+  sportsbook: { stakes: string; ggr: string; margin: string | null };
+  cash: { deposits: string; withdrawals: string; net: string };
+  activity: { tickets: number; bettors: number; new_players: number; first_deposits: number };
+}
+
+/** One "Today" figure with yesterday's underneath, as on the reference dashboard. */
+function DayCard({ label, today, yesterday, href }: { label: string; today: string; yesterday: string; href?: string }) {
+  const body = (
+    <div className="h-full rounded-2xl border border-border/70 bg-card p-4 shadow-sm transition-colors hover:border-secondary/40">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-extrabold tabular-nums">{today}</p>
+      <p className="mt-1 text-sm text-muted-foreground">Yesterday {yesterday}</p>
+    </div>
   );
+  return href ? <Link href={href} className="block h-full">{body}</Link> : body;
 }
 
 export default function DashboardPage() {
-  const { data: s, loading: fetching, refetch } = useApi<Stats>('/admin/stats/');
+  const { data: s, refetch } = useApi<Stats>('/admin/stats/');
+  const { data: today, refetch: refetchToday } = useApi<Profit>('/admin/profit/?frame=today');
+  const { data: yday } = useApi<Profit>('/admin/profit/?frame=yesterday');
   const { data: aviator, refetch: refetchAviator } = useApi<{ today: { ggr: string; rounds: number; bets: number }; players_today: number }>('/admin/jet/stats/');
-  // Live: refresh every 10 seconds while the tab is open (tiles keep their values meanwhile).
-  const loading = fetching && !s;
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  usePolling(() => { refetch(); refetchAviator(); }, 10000, [refetch, refetchAviator]);
-  useEffect(() => { if (s) setUpdatedAt(Date.now()); }, [s]);
-  const t = s?.today;
+  usePolling(() => { refetch(); refetchToday(); refetchAviator(); }, 10000, [refetch, refetchToday, refetchAviator]);
+  useEffect(() => { if (today) setUpdatedAt(Date.now()); }, [today]);
   const q = s?.queues;
   const sb = s?.sportsbook;
-  const attention = (q?.markets_to_settle ?? 0) + (q?.commissions_pending ?? 0) + (q?.affiliates_pending ?? 0) + (q?.payouts_pending ?? 0);
-  const date = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  const loading = !s;
+  const pending = [
+    { n: (q as { withdrawals_pending?: number } | undefined)?.withdrawals_pending ?? 0, label: 'withdrawals', href: '/withdrawals' },
+    { n: q?.markets_to_settle ?? 0, label: 'markets to settle', href: '/betting-feeds' },
+    { n: (q as { risk_cases_open?: number } | undefined)?.risk_cases_open ?? 0, label: 'fraud alerts', href: '/risk' },
+    { n: (q as { support_unread?: number } | undefined)?.support_unread ?? 0, label: 'support chats', href: '/livechat' },
+    { n: (q?.commissions_pending ?? 0) + (q?.payouts_pending ?? 0), label: 'agent payments', href: '/affiliates' },
+  ].filter((x) => x.n > 0);
+  const m = (v?: string) => (v == null ? '…' : money(v));
+  const pct = (v?: string | null) => (v == null ? '0.0%' : `${v}%`);
+  const pair = (a?: number, b?: number) => (a == null ? '…' : `${a} / ${b ?? 0}`);
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        icon={BsGrid1X2}
-        eyebrow={date}
-        title="Operations dashboard"
-        description="Today's money, what needs a person, and the sportsbook at a glance."
-        actions={<div className="flex flex-wrap items-center gap-3">
-          <LiveIndicator updatedAt={updatedAt} intervalMs={10000} />
-          {attention > 0 ? <Badge tone="gold" dot>{attention} item{attention === 1 ? ' needs' : 's need'} attention</Badge> : <Badge tone="green" dot>All queues clear</Badge>}
-        </div>}
-      />
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
-        <StatTile loading={loading} icon={BsWallet2} tone="indigo" label="Deposits today" value={money(t?.deposits)} href="/transactions" />
-        <StatTile loading={loading} icon={BsCashStack} tone="slate" label="Withdrawals" value={money(t?.withdrawals)} href="/withdrawals" />
-        <StatTile loading={loading} icon={BsReceipt} tone="indigo" label="Stakes" value={money(t?.stakes)} />
-        <StatTile loading={loading} icon={BsCashCoin} tone="gold" label="Payouts" value={money(t?.payouts)} />
-        <StatTile
-          loading={loading} icon={BsGraphUpArrow} tone={Number(t?.ggr ?? 0) < 0 ? 'red' : 'green'} label="GGR today" value={money(t?.ggr)}
-          hint={t ? `Bonuses paid ${money(t.bonuses)}` : undefined}
-        />
-        <StatTile
-          loading={loading} icon={BsPersonPlus} tone="green" label="New players" value={t?.new_players ?? 0} href="/users"
-          hint={s?.players ? `${s.players.total.toLocaleString()} total · ${s.players.verified} verified` : undefined}
-        />
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-extrabold">Dashboard</h1>
+          <p className="mt-1 text-muted-foreground">Overview of the sportsbook</p>
+        </div>
+        <LiveIndicator updatedAt={updatedAt} intervalMs={10000} />
       </div>
 
-      <ProfitPanel />
+      <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-sm">
+        <div className="flex items-center gap-3">
+          {pending.length === 0
+            ? <BsCheckCircle className="text-win" size={22} />
+            : <BsExclamationTriangle className="text-gold" size={22} />}
+          <h2 className="text-lg font-bold">Needs attention</h2>
+        </div>
+        {loading ? <p className="mt-2 text-muted-foreground">Checking…</p> : pending.length === 0 ? (
+          <p className="mt-2 text-muted-foreground">All clear: no withdrawals, markets, fraud alerts or support chats are waiting.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {pending.map((x) => (
+              <li key={x.label}>
+                <Link href={x.href} className="flex items-center justify-between rounded-xl bg-muted/40 px-4 py-2.5 font-semibold hover:bg-muted/70">
+                  <span>{x.n} {x.label} waiting</span><BsArrowRight size={14} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
-      {/* Revenue-share savings: shown only to people who may see the revenue share (and not while it's locked for them). */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold">Today</h2>
+        <Link href="/analytics" className="font-semibold text-secondary hover:underline">Full analytics</Link>
+      </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-5">
+        <DayCard label="Stakes today" today={m(today?.sportsbook.stakes)} yesterday={m(yday?.sportsbook.stakes)} href="/tickets" />
+        <DayCard label="Sportsbook profit (GGR)" today={m(today?.sportsbook.ggr)} yesterday={m(yday?.sportsbook.ggr)} />
+        <DayCard label="Margin (hold)" today={pct(today?.sportsbook.margin)} yesterday={pct(yday?.sportsbook.margin)} />
+        <DayCard label="Site profit (after bonuses, agents)" today={m(today?.profit)} yesterday={m(yday?.profit)} />
+        <DayCard label="Deposits" today={m(today?.cash.deposits)} yesterday={m(yday?.cash.deposits)} href="/transactions" />
+        <DayCard label="Withdrawals paid" today={m(today?.cash.withdrawals)} yesterday={m(yday?.cash.withdrawals)} href="/withdrawals" />
+        <DayCard label="Net deposits" today={m(today?.cash.net)} yesterday={m(yday?.cash.net)} />
+        <DayCard label="Tickets / bettors" today={pair(today?.activity.tickets, today?.activity.bettors)} yesterday={pair(yday?.activity.tickets, yday?.activity.bettors)} href="/tickets" />
+        <DayCard label="New players / first deposits" today={pair(today?.activity.new_players, today?.activity.first_deposits)} yesterday={pair(yday?.activity.new_players, yday?.activity.first_deposits)} href="/users" />
+        <DayCard label="Aviator profit (GGR)" today={m(aviator?.today.ggr)} yesterday={aviator ? `${aviator.today.rounds} rounds today` : '…'} href="/games/aviator" />
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 empty:hidden"><SavingsCard /></div>
 
       <MoneyOwedPanel />
@@ -137,26 +157,12 @@ export default function DashboardPage() {
         <Panel title="Last 7 days" description="Deposits and gross gaming revenue (stakes minus payouts), sportsbook and Aviator.">
           {s?.week ? <WeekChart week={s.week} /> : <div className="h-44 animate-pulse rounded-xl bg-muted/50" />}
         </Panel>
-        <Panel title="Needs attention" description="Queues waiting on a person.">
-          <div className="space-y-2.5">
-            <QueueRow icon={BsExclamationTriangle} label="Markets to settle" count={q?.markets_to_settle ?? 0} href="/sportsbook/matches?state=finished" hint="Finished matches the feed couldn't settle" />
-            <QueueRow icon={BsDiagram3} label="Affiliate commissions" count={q?.commissions_pending ?? 0} href="/affiliates" hint={`${q?.affiliates_pending ?? 0} affiliate applications pending`} />
-            <QueueRow icon={BsCashStack} label="Affiliate payouts to send" count={q?.payouts_pending ?? 0} href="/affiliates" hint="Mobile money and bank payouts waiting for you" />
-            <QueueRow icon={BsWallet2} label="Payments in progress" count={q?.payments_pending ?? 0} href="/transactions" hint="DisCHub deposits awaiting confirmation" />
-          </div>
-        </Panel>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-5">
-        <StatTile loading={loading} icon={BsBroadcast} tone="red" label="Live now" value={sb?.live ?? 0} href="/sportsbook/matches?state=live" hint="Matches in play" />
-        <StatTile loading={loading} icon={BsCalendar2Week} tone="indigo" label="Upcoming, priced" value={sb?.upcoming ?? 0} href="/sportsbook/matches" />
-        <StatTile loading={loading} icon={BsExclamationTriangle} tone="gold" label="Awaiting odds" value={sb?.unpriced ?? 0} href="/sportsbook/matches?state=unpriced" hint="Hidden from players until priced" />
-        <StatTile loading={loading} icon={BsTicketPerforated} tone="slate" label="Open bets" value={(sb?.open_bets ?? 0) + (sb?.open_slips ?? 0)} href="/tickets?status=open" hint={sb ? `${sb.open_bets} singles · ${sb.open_slips} multiples` : undefined} />
-        <StatTile
-          loading={!aviator} icon={BsAirplane} tone={Number(aviator?.today.ggr ?? 0) < 0 ? 'red' : 'green'} label="Aviator GGR today"
-          value={money(aviator?.today.ggr)} href="/games/aviator"
-          hint={aviator ? `${aviator.today.rounds} rounds · ${aviator.players_today} players` : undefined}
-        />
+        <div className="grid grid-cols-2 content-start gap-4">
+          <StatTile loading={loading} icon={BsBroadcast} tone="red" label="Live now" value={sb?.live ?? 0} href="/sportsbook/matches?state=live" hint="Matches in play" />
+          <StatTile loading={loading} icon={BsCalendar2Week} tone="indigo" label="Upcoming, priced" value={sb?.upcoming ?? 0} href="/sportsbook/matches" />
+          <StatTile loading={loading} icon={BsExclamationTriangle} tone="gold" label="Awaiting odds" value={sb?.unpriced ?? 0} href="/sportsbook/matches?state=unpriced" hint="Hidden from players until priced" />
+          <StatTile loading={loading} icon={BsTicketPerforated} tone="slate" label="Open bets" value={(sb?.open_bets ?? 0) + (sb?.open_slips ?? 0)} href="/tickets?status=open" hint={sb ? `${sb.open_bets} singles · ${sb.open_slips} multiples` : undefined} />
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

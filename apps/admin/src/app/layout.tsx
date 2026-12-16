@@ -20,9 +20,9 @@ const THEME_INIT_SCRIPT = `
 (function () {
   try {
     var stored = window.localStorage.getItem('slyk-admin:theme');
-    document.documentElement.dataset.theme = (stored === 'light' || stored === 'dark') ? stored : 'dark';
+    document.documentElement.dataset.theme = (stored === 'light' || stored === 'dark') ? stored : 'light';
   } catch (e) {
-    document.documentElement.dataset.theme = 'dark';
+    document.documentElement.dataset.theme = 'light';
   }
 })();
 `;
@@ -30,7 +30,7 @@ const THEME_INIT_SCRIPT = `
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const identity = await fetchSiteIdentity();
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

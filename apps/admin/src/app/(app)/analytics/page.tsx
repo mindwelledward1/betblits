@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
   BsActivity, BsAirplane, BsBroadcast, BsCashCoin, BsCashStack, BsDiagram3,
-  BsGraphUpArrow, BsPeople, BsPersonPlus, BsPieChart, BsReceipt, BsTicketPerforated, BsWallet2,
+  BsGraphUpArrow, BsPeople, BsPersonPlus, BsReceipt, BsTicketPerforated, BsWallet2,
 } from 'react-icons/bs';
 import {
-  BarChart, LiveIndicator, TimeframePicker, timeframeQuery, usePolling, type TimeframeValue,
+  BarChart, LiveIndicator, timeframeQuery, usePolling, type TimeframeValue,
 } from '@slyk/ui/components/analytics';
-import { Badge, PageHeader, Panel, StatTile, cx, money, tableClass, tdClass, thClass, trClass } from '@/components/console/ui';
+import { Badge, Panel, StatTile, cx, money, tableClass, tdClass, thClass, trClass } from '@/components/console/ui';
 import { useApi } from '@/lib/use-api';
 
 interface Product { plays: number; stakes: string; wins: string; ggr: string }
@@ -51,6 +51,29 @@ const KIND: Record<string, { label: string; tone: 'green' | 'red' | 'gold' | 'in
 };
 const signedMoney = (v: number) => (v < 0 ? `−${money(-v)}` : money(v));
 
+const CHIPS: { key: string; label: string }[] = [
+  { key: 'yesterday', label: 'Yesterday' }, { key: 'today', label: 'Today' }, { key: 'this_month', label: 'This month' },
+  { key: 'this_year', label: 'This year' }, { key: 'all', label: 'All time' }, { key: 'custom', label: 'Custom' },
+];
+const harareDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Harare' }).format(new Date());
+
+interface Profit {
+  profit: string; sportsbook: { stakes: string; ggr: string; margin: string | null }; aviator: { stakes: string; ggr: string; margin: string | null };
+  cash: { deposits: string; withdrawals: string; net: string };
+}
+interface Owed { players?: { total: string; players_with_cash: number } }
+
+/** Big uppercase-label figure, as on the reference analytics page. */
+function Figure({ label, value, hint, highlight }: { label: string; value: string; hint?: React.ReactNode; highlight?: boolean }) {
+  return (
+    <div className={cx('rounded-2xl border bg-card p-5 shadow-sm', highlight ? 'border-secondary border-2' : 'border-border/70')}>
+      <p className="text-[13px] font-bold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-2 text-3xl font-extrabold tabular-nums">{value}</p>
+      {hint && <p className="mt-2 text-sm text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
 /** Platform analytics for any timeframe, refreshing live. */
 export default function AnalyticsPage() {
   const [tf, setTf] = useState<TimeframeValue>({ frame: 'today' });
@@ -64,15 +87,54 @@ export default function AnalyticsPage() {
   const rn = data?.right_now;
   const first = !data;
 
+  const q = timeframeQuery(tf);
+  const { data: profit, refetch: refetchProfit } = useApi<Profit>(tf.frame === 'custom' && !(tf.start && tf.end) ? null : `/admin/profit/?${q}`);
+  const { data: owed } = useApi<Owed>('/admin/liabilities/');
+  usePolling(refetchProfit, interval, [refetchProfit]);
+  const [from, setFrom] = useState(harareDay());
+  const [to, setTo] = useState(harareDay());
+  const pm = (v?: string) => (v == null ? '…' : signedMoney(Number(v)));
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        icon={BsPieChart} eyebrow="Reports" title="Analytics"
-        description="Every figure comes straight from the wallet ledger and updates live — pick any timeframe, up to all time."
-        actions={<LiveIndicator updatedAt={updatedAt} refreshing={loading && !!data} intervalMs={interval} />}
-      />
-      <TimeframePicker value={tf} onChange={setTf} />
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-extrabold">Analytics</h1>
+          <p className="mt-1 max-w-2xl text-muted-foreground">Money in and out, profit and activity. Figures come from the wallet ledger, so they always match player balances.</p>
+        </div>
+        <LiveIndicator updatedAt={updatedAt} refreshing={loading && !!data} intervalMs={interval} />
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {CHIPS.map((c) => (
+          <button key={c.key}
+            onClick={() => setTf(c.key === 'custom' ? { frame: 'custom', start: from, end: to } : { frame: c.key })}
+            className={cx('rounded-xl border px-4 py-2 text-[15px] font-semibold',
+              tf.frame === c.key ? 'border-secondary bg-secondary text-secondary-foreground' : 'border-border bg-card hover:bg-muted/50')}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {tf.frame === 'custom' && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-sm font-medium">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="ml-2 rounded-lg border border-border bg-background px-2 py-1.5" /></label>
+          <label className="text-sm font-medium">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="ml-2 rounded-lg border border-border bg-background px-2 py-1.5" /></label>
+          <button onClick={() => setTf({ frame: 'custom', start: from, end: to })} className="rounded-lg bg-secondary px-4 py-2 text-sm font-bold text-secondary-foreground">Show</button>
+        </div>
+      )}
+      <p className="text-muted-foreground">{data?.label ?? harareDay()} · days follow Africa/Harare time</p>
       {error && !data && <p className="text-sm text-live">Couldn’t load analytics: {error}</p>}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Figure label="Total deposits" value={k ? money(k.deposits) : '…'} hint={k && `${k.deposit_count} deposits · ${k.depositors} players`} />
+        <Figure label="Total withdrawals" value={k ? money(k.withdrawals) : '…'} hint={k && `${k.withdrawal_count} withdrawals`} />
+        <Figure label="Net deposits" value={k ? signedMoney(Number(k.net_deposits)) : '…'} hint="Deposits − withdrawals" />
+        <Figure label="Site profit" value={pm(profit?.profit)} hint="After bonuses and agent commission" highlight />
+        <Figure label="Sportsbook profit" value={pm(profit?.sportsbook.ggr)} hint={`Margin ${profit?.sportsbook.margin ?? '0.0'}% of stakes`} />
+        <Figure label="Casino profit" value={pm(profit?.aviator.ggr)} hint={profit ? `Aviator · margin ${profit.aviator.margin ?? '0.0'}% of stakes` : undefined} />
+        <Figure label="Player balances now" value={owed?.players ? money(owed.players.total) : '…'}
+          hint={owed?.players && `Owed to players · ${owed.players.players_with_cash} wallets with money`} />
+      </div>
 
       <Panel title="Right now" description="The last 60 minutes, whatever timeframe is selected.">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">

@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 export type ThemeMode = 'dark' | 'light';
 
 const STORAGE_KEY = 'slyk-admin:theme';
-const DEFAULT_THEME: ThemeMode = 'dark';
+const DEFAULT_THEME: ThemeMode = 'light';
 
 interface ThemeContextValue {
   theme: ThemeMode;

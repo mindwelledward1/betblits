@@ -477,3 +477,26 @@ class SavingsUse(models.Model):
     class Meta:
         db_table = 'revenue_savings_use'
         ordering = ['-day', '-id']
+
+
+class BusinessEntry(models.Model):
+    """The owner's own books, kept apart from player money: capital put into
+    the business, and business expenses. Expenses come off the betting profit
+    to give the real (net) profit. Never touches a wallet."""
+
+    class Kind(models.TextChoices):
+        CAPITAL = 'capital', 'Money I invest (capital)'
+        EXPENSE = 'expense', 'Business expense'
+
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    partner = models.ForeignKey(ShareWallet, null=True, blank=True, on_delete=models.SET_NULL, related_name='business_entries')
+    category = models.CharField(max_length=60, blank=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    date = models.DateField()
+    note = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'revenue_business_entry'
+        ordering = ['-date', '-pk']
